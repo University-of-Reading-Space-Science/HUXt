@@ -769,10 +769,8 @@ class HUXt:
             None
         """
 
-        buffersteps = np.fix(self.buffertime.to(seconds) / self.dt)
-        buffertime = buffersteps * self.dt
-        model_time = np.arange(-buffertime.value, (self.simtime.to('s') + self.dt).value,
-                               self.dt.value) * self.dt.unit
+        model_time = model_time_grid(self.buffertime, self.simtime, self.dt)
+        buffertime = -model_time[0]
         dlondt = self.twopi * self.dt / self.rotation_period
         _, _, nlon = longitude_grid()
         self.model_time = model_time
@@ -1557,6 +1555,27 @@ def time_grid(simtime, dt_scale):
     time_grid_dict = {'dt': dt, 'dtdr': dtdr, 'Nt': nt, 'time': time,
                       'dt_out': dt_out, 'nt_out': nt_out, 'time_out': time_out}
     return time_grid_dict
+
+
+def model_time_grid(buffertime, simtime, dt):
+    """
+    Define the model time steps, from the start of the spin-up period to the end of the simulation.
+
+    The steps are whole multiples of dt, so t = 0 falls exactly on a model step. Building the grid
+    with np.arange(-buffertime, ...) instead accumulates rounding error, which left the t = 0 step
+    slightly negative or positive depending on the run configuration and so shifted the output by
+    one model step.
+    Args:
+        buffertime: Duration of the spin-up period. Rounded down to a whole number of steps.
+        simtime: Duration of the simulation.
+        dt: The model time step.
+    Returns:
+        model_time: Array of model times, in seconds, with t = 0 at the end of the spin-up period.
+    """
+    dt = dt.to(u.s)
+    n_buffer = int(np.fix((buffertime / dt).decompose().value))
+    n_sim = int(np.ceil((simtime / dt).decompose().value))
+    return np.arange(-n_buffer, n_sim + 1) * dt
 
 
 def _setup_dirs_():
