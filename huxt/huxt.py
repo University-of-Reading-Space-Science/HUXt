@@ -76,17 +76,21 @@ class Observer:
         # Now get observer's coordinates
         all_time = Time(ephem[self.body]['HEEQ']['time'], format='jd')
 
-        # STEREO-A and ACE have shorter lengths of ephemeris data. Check requested times are OK.
-        if np.any(times > all_time[-1]):
-            raise ValueError(f"{body} ephemeris extends to {all_time[-1].isot}. Requested times"
-                             f"are outside this limit. Updating the HUXt ephemeris file may "
-                             f"resolve this issue.")
+        # STEREO-A and ACE have shorter lengths of ephemeris data. Check requested times
+        # Check that all requested times fall within the span of the ephemeris.
+        if np.any(times < all_time[0]) or np.any(times > all_time[-1]):
+            raise ValueError(
+                f"{body} ephemeris spans {all_time[0].isot} to {all_time[-1].isot}."
+                f" One or more requested times fall outside this range."
+                f" Updating the HUXt ephemeris file may resolve this issue."
+            )
 
         # Pad out the window to account for single values being passed.
+        # Need at least 2 extra vals either side for interplation to be robust.
         if self.body in craft:
-            dt = TimeDelta(2 * 60 * 60, format='sec')  # craft ephem is 4 hourly, so dt=2
+            dt = TimeDelta(8 * 60 * 60, format='sec')  # craft ephem is 4 hourly
         elif self.body in planets:
-            dt = TimeDelta(6 * 60 * 60, format='sec')  # planet ephem is 12 hourly, so dt=6
+            dt = TimeDelta(24 * 60 * 60, format='sec')  # planet ephem is 12 hourly
 
         id_epoch = (all_time >= (times.min() - dt)) & (all_time <= (times.max() + dt))
         epoch_time = all_time[id_epoch]
@@ -107,46 +111,46 @@ class Observer:
 
         else:
             r = ephem[self.body]['HEEQ']['radius'][id_epoch]
-            self.r = np.interp(times.jd, epoch_time.jd, r)
-            self.r = (self.r * km).to(solRad)
+            self.r = np.interp(times.jd, epoch_time.jd, r, left=np.nan, right=np.nan)
+            self.r = (self.r * u.km).to(u.solRad)
 
             lon = np.deg2rad(ephem[self.body]['HEEQ']['longitude'][id_epoch])
             lon = np.unwrap(lon)
-            self.lon = np.interp(times.jd, epoch_time.jd, lon)
+            self.lon = np.interp(times.jd, epoch_time.jd, lon, left=np.nan, right=np.nan)
             self.lon = zerototwopi(self.lon)
-            self.lon = self.lon * rad
+            self.lon = self.lon * u.rad
 
             lat = np.deg2rad(ephem[self.body]['HEEQ']['latitude'][id_epoch])
-            self.lat = np.interp(times.jd, epoch_time.jd, lat)
-            self.lat = self.lat * rad
+            self.lat = np.interp(times.jd, epoch_time.jd, lat, left=np.nan, right=np.nan)
+            self.lat = self.lat * u.rad
 
             r = ephem[self.body]['HAE']['radius'][id_epoch]
-            self.r_hae = np.interp(times.jd, epoch_time.jd, r)
-            self.r_hae = (self.r_hae * km).to(solRad)
+            self.r_hae = np.interp(times.jd, epoch_time.jd, r, left=np.nan, right=np.nan)
+            self.r_hae = (self.r_hae * u.km).to(u.solRad)
 
             lon = np.deg2rad(ephem[self.body]['HAE']['longitude'][id_epoch])
             lon = np.unwrap(lon)
-            self.lon_hae = np.interp(times.jd, epoch_time.jd, lon)
+            self.lon_hae = np.interp(times.jd, epoch_time.jd, lon, left=np.nan, right=np.nan)
             self.lon_hae = zerototwopi(self.lon_hae)
-            self.lon_hae = self.lon_hae * rad
+            self.lon_hae = self.lon_hae * u.rad
 
             lat = np.deg2rad(ephem[self.body]['HAE']['latitude'][id_epoch])
-            self.lat_hae = np.interp(times.jd, epoch_time.jd, lat)
-            self.lat_hae = self.lat_hae * rad
+            self.lat_hae = np.interp(times.jd, epoch_time.jd, lat, left=np.nan, right=np.nan)
+            self.lat_hae = self.lat_hae * u.rad
 
             r = ephem[self.body]['CARR']['radius'][id_epoch]
-            self.r_c = np.interp(times.jd, epoch_time.jd, r)
-            self.r_c = (self.r_c * km).to(solRad)
+            self.r_c = np.interp(times.jd, epoch_time.jd, r, left=np.nan, right=np.nan)
+            self.r_c = (self.r_c * u.km).to(u.solRad)
 
             lon = np.deg2rad(ephem[self.body]['CARR']['longitude'][id_epoch])
             lon = np.unwrap(lon)
-            self.lon_c = np.interp(times.jd, epoch_time.jd, lon)
+            self.lon_c = np.interp(times.jd, epoch_time.jd, lon, left=np.nan, right=np.nan)
             self.lon_c = zerototwopi(self.lon_c)
-            self.lon_c = self.lon_c * rad
+            self.lon_c = self.lon_c * u.rad
 
             lat = np.deg2rad(ephem[self.body]['CARR']['latitude'][id_epoch])
-            self.lat_c = np.interp(times.jd, epoch_time.jd, lat)
-            self.lat_c = self.lat_c * rad
+            self.lat_c = np.interp(times.jd, epoch_time.jd, lat, left=np.nan, right=np.nan)
+            self.lat_c = self.lat_c * u.rad
 
         ephem.close()
 
