@@ -125,7 +125,7 @@ def get_MAS_boundary_conditions(cr=np.nan, observatory='', runtype='', runnumber
     boundary_dir = get_data_dir()
 
     # Example: http://www.predsci.com/data/runs/cr2010-medium/mdi_mas_mas_std_0101/helio/br_r0.hdf
-    heliomas_url_front = 'http://www.predsci.com/data/runs/cr'
+    heliomas_url_front = 'https://www.predsci.com/data/runs/cr'
     heliomas_url_end = '_r0.hdf'
 
     vrfilename = 'HelioMAS_CR' + str(int(cr)) + '_vr' + heliomas_url_end
@@ -167,7 +167,7 @@ def get_MAS_boundary_conditions(cr=np.nan, observatory='', runtype='', runnumber
 
                         # See if this br file exists using requests
                         try:
-                            resp = requests.head(url, verify=False, timeout=10)
+                            resp = requests.head(url, timeout=10, allow_redirects=True)
                             if resp.status_code < 400:
                                 foundfile = True
                         except requests.RequestException:
