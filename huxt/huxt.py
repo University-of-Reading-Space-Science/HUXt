@@ -6,6 +6,7 @@ import copy
 import errno
 import os
 from pathlib import Path
+import warnings
 
 from appdirs import user_data_dir
 import astropy.units as u
@@ -544,7 +545,7 @@ class HUXt:
                  r_max=240 * solRad, lon_out=np.nan * rad, lon_start=np.nan * rad,
                  lon_stop=np.nan * rad, simtime=5.0 * day, dt_scale=1.0, frame='synodic',
                  input_v_ts=np.nan * km_per_s, input_b_ts=np.nan, input_iscme_ts=np.nan,
-                 input_t_ts=np.nan * seconds, track_cmes=True):
+                 input_t_ts=np.nan * seconds, track_cmes=True, spinup=True):
         """
         Initialise the HUXt model instance.
 
@@ -582,6 +583,10 @@ class HUXt:
                          saved for post-processing.
             track_cmes: Boolean flag to determine if CMEs are tracked at run time, which costs a
                         small reduction in computational speed reduction.
+            spinup: If True (default), run a spin-up period before t = 0 so the solar wind fills
+                    the domain. Set False to start at t = 0 with no spin-up, which is only
+                    meaningful with an initial state from set_initial_state(); otherwise the
+                    domain starts from a uniform 400 km/s.
         """
 
         # some constants and units
@@ -613,10 +618,10 @@ class HUXt:
         self._figure_dir_ = dirs['HUXt_figures']
         self._ephemeris_file = dirs['ephemeris']
 
-        # Setup radial coordinates - in solar radius
+        # Set up radial coordinates - in solar radius
         self.r, self.dr, self.rrel, self.nr = radial_grid(r_min=r_min, r_max=r_max)
 
-        # Setup longitude coordinates - in radians.
+        # Set up longitude coordinates - in radians.
         self.lon, self.dlon, self.nlon = longitude_grid(lon_out=lon_out, lon_start=lon_start,
                                                         lon_stop=lon_stop)
 
@@ -628,18 +633,15 @@ class HUXt:
         # Set up the latitude
         self.latitude = latitude.to(rad)
 
-        # Setup time coords - in seconds
-        self.simtime = simtime.to('s')  # number of days to simulate (in seconds)
+        # Set up the time grid. The spin-up (buffer) period is long enough for the slowest
+        # expected solar wind to cross the radial grid.
         self.dt_scale = dt_scale * u.dimensionless_unscaled
-        time_grid_dict = time_grid(self.simtime, self.dt_scale)
-        self.dtdr = time_grid_dict['dtdr']
-        self.Nt = time_grid_dict['Nt']
-        self.dt = time_grid_dict['dt']
-        self.time = time_grid_dict['time']
-        self.nt_out = time_grid_dict['nt_out']
-        self.dt_out = time_grid_dict['dt_out']
-        self.time_out = time_grid_dict['time_out']
-        del time_grid_dict
+        if spinup:
+            buffertime = 1.05 * (self.rrel[-1] / huxt_constants()['v_min']).to(u.day)
+        else:
+            buffertime = 0 * u.day
+
+        self._set_time_grid(simtime=simtime, buffertime=buffertime)
 
         # Establish the Carrington (time stationary) speed boundary condition
         if np.all(np.isnan(v_boundary)):
@@ -714,10 +716,6 @@ class HUXt:
         self.b_boundary = np.interp(self.b_boundary_lons.value, lon_shifted, b_b_shifted,
                                     period=self.twopi)
 
-        # Compute the buffertime required to spin up HUXt, based on minimum speed on the inner
-        # boundary and span of radial grid
-        self.buffertime = 1.5 * (self.rrel[-1] / self.v_boundary.min()).to(day)
-
         # Preallocate space for the output for the solar wind fields
         self.v_grid = np.zeros((self.nt_out, self.nr, self.nlon)) * self.kms
         if self.track_b:
@@ -752,6 +750,7 @@ class HUXt:
 
             self.input_v_ts = input_v_ts[:, y_ind]
             self.model_time = input_t_ts
+            self.buffertime = np.maximum(-input_t_ts[0], 0 * u.s)
             self.input_v_ts_flag = True
 
             # B polarity
@@ -765,6 +764,56 @@ class HUXt:
                 self.input_iscme_ts = input_iscme_ts[:, y_ind]
                 self.input_iscme_ts_flag = True
 
+        self._check_spinup()
+
+    def _check_spinup(self):
+        """
+        Warn if the spin-up is too short for the slowest inner-boundary wind to cross the radial
+        grid, in which case the start of the run still contains the initial conditions.
+        Returns:
+            None
+        """
+        if self.buffertime <= 0 * u.s:
+            return
+        v_slowest = self.v_boundary.min()
+        if self.input_v_ts_flag:
+            v_slowest = min(v_slowest, np.nanmin(self.input_v_ts))
+        spinup_needed = 1.05 * (self.rrel[-1] / v_slowest).to(u.s)
+        if self.buffertime + self.dt < spinup_needed:
+            warnings.warn(
+                f"The slowest inner-boundary speed ({v_slowest.to_value(self.kms):.0f} km/s) needs "
+                f"a spin-up of {spinup_needed.to_value(u.day):.1f} days to cross the model "
+                f"domain, but the spin-up is {self.buffertime.to_value(u.day):.1f} days. The "
+                "start of the run may still reflect the initial conditions.", stacklevel=3)
+
+    def _set_time_grid(self, simtime=None, buffertime=None):
+        """
+        Set the simulation length and spin-up period, and rebuild the model and output time steps.
+
+        Change simtime or buffertime through this method rather than by assigning the attributes
+        so that the time steps stay consistent with them.
+        Args:
+            simtime: Duration of the simulation. Unchanged if None.
+            buffertime: Duration of the spin-up period before t = 0. Unchanged if None. Rounded
+                        down to a whole number of model time steps.
+        Returns:
+            None
+        """
+        if simtime is not None:
+            self.simtime = simtime.to(u.s)
+        if buffertime is None:
+            buffertime = self.buffertime
+
+        grid = time_grid(self.simtime, self.dt_scale, dr=self.dr, v_max=self.v_max,
+                         buffertime=buffertime)
+
+        self.dt = grid['dt']
+        self.dtdr = grid['dtdr']
+        self.buffertime = grid['buffertime']
+        self.model_time = grid['model_time']
+        self.dt_out = grid['dt_out']
+        self.nt_out = grid['nt_out']
+        self.time_out = grid['time_out']
 
     def ts_from_vlong(self):
         """
@@ -773,8 +822,8 @@ class HUXt:
             None
         """
 
-        model_time = model_time_grid(self.buffertime, self.simtime, self.dt)
-        buffertime = -model_time[0]
+        model_time = self.model_time
+        buffertime = self.buffertime
         dlondt = self.twopi * self.dt / self.rotation_period
         _, _, nlon = longitude_grid()
         self.model_time = model_time
@@ -1374,6 +1423,7 @@ def huxt_constants():
     dr = 1.5 * solRad  # Radial grid step. With v_max, this sets the model time step [1.5 Rs]
     nlat = 45  # Number of latitude bins for a full latitude grid [45]
     v_max = 3000 * km_per_s  # Maximum expected solar wind speed. Sets timestep [3000 km/s]
+    v_min = 270 * (u.km / u.s)  # Minimum expected solar wind speed. Sets spin-up length [270 km/s]
 
     # CONSTANTS - DON'T CHANGE
     twopi = 2.0 * np.pi
@@ -1386,7 +1436,7 @@ def huxt_constants():
 
     constants = {'twopi': twopi, 'daysec': daysec, 'kms': kms, 'alpha': alpha,
                  'r_accel': r_accel, 'synodic_period': synodic_period,
-                 'sidereal_period': sidereal_period, 'v_max': v_max,
+                 'sidereal_period': sidereal_period, 'v_max': v_max, 'v_min': v_min,
                  'dr': dr, 'nlong': nlong, 'nlat': nlat}
 
     return constants
@@ -1532,54 +1582,53 @@ def latitude_grid(latitude_min=np.nan, latitude_max=np.nan):
     return lat, nlat
 
 
-def time_grid(simtime, dt_scale):
+def time_grid(simtime, dt_scale, dr=None, v_max=None, buffertime=0 * u.s):
     """
-    Define the model timestep and time grid based on CFL condition and specified simulation time.
+    Define the model time step, the model time steps including spin-up, and the output time steps.
+
+    Model time steps are whole multiples of dt, so t = 0 falls exactly on a step. Building them
+    with np.arange(-buffertime, ...) accumulates rounding error, which left the t = 0 step slightly
+    negative or positive depending on the run configuration and so shifted the output by one step.
     Args:
-        simtime: The length of the simulation
-        dt_scale: An integer specifying how frequently model timesteps should be saved to output.
+        simtime: The length of the simulation.
+        dt_scale: An integer specifying how frequently model time steps are saved to output.
+        dr: Radial grid spacing. Uses the SURF default if omitted.
+        v_max: Maximum speed for the CFL condition. Uses the SURF default if omitted.
+        buffertime: Length of the spin-up period before t = 0. Rounded down to a whole number of
+                    model time steps.
     Returns:
-        time_grid_dict: A dictionary containing arrays of the model's intrinsic time steps and the
-                        requested output timesteps.
+        time_grid_dict: A dictionary of the model time step (dt, dtdr), the spin-up period rounded
+                        to whole steps (buffertime), the model time steps from the start of spin-up
+                        to the end of the simulation (model_time), and the output time step, count
+                        and times (dt_out, nt_out, time_out).
     """
     constants = huxt_constants()
-    v_max = constants['v_max']
-    dr = constants['dr']
+    if v_max is None:
+        v_max = constants['v_max']
+    if dr is None:
+        dr = constants['dr']
+    if v_max <= 0 * (u.km / u.s):
+        raise ValueError("v_max must be positive")
+    if dr <= 0 * u.solRad:
+        raise ValueError("dr must be positive")
     dr = dr.to('km')
     dt = (dr / v_max).to('s')
     dtdr = dt / dr
 
-    nt = np.int32(np.floor(simtime.to(dt.unit) / dt))  # number of time steps in the simulation
-    time = np.arange(0, nt) * dt  # Model time steps
+    # Model time steps, from the start of spin-up to the end of the simulation
+    n_buffer = int(np.trunc((buffertime / dt).decompose().value))
+    n_sim = int(np.ceil((simtime / dt).decompose().value))
+    model_time = np.arange(-n_buffer, n_sim + 1) * dt
 
+    nt = np.int32(np.floor(simtime.to(dt.unit) / dt))  # number of time steps in the simulation
     dt_out = dt_scale * dt  # time step of the output
     nt_out = np.int32(nt / dt_scale)  # number of time steps in the output
     time_out = np.arange(0, nt_out) * dt_out  # Output time steps
 
-    time_grid_dict = {'dt': dt, 'dtdr': dtdr, 'Nt': nt, 'time': time,
-                      'dt_out': dt_out, 'nt_out': nt_out, 'time_out': time_out}
+    time_grid_dict = {'dt': dt, 'dtdr': dtdr, 'buffertime': n_buffer * dt,
+                      'model_time': model_time, 'dt_out': dt_out, 'nt_out': nt_out,
+                      'time_out': time_out}
     return time_grid_dict
-
-
-def model_time_grid(buffertime, simtime, dt):
-    """
-    Define the model time steps, from the start of the spin-up period to the end of the simulation.
-
-    The steps are whole multiples of dt, so t = 0 falls exactly on a model step. Building the grid
-    with np.arange(-buffertime, ...) instead accumulates rounding error, which left the t = 0 step
-    slightly negative or positive depending on the run configuration and so shifted the output by
-    one model step.
-    Args:
-        buffertime: Duration of the spin-up period. Rounded down to a whole number of steps.
-        simtime: Duration of the simulation.
-        dt: The model time step.
-    Returns:
-        model_time: Array of model times, in seconds, with t = 0 at the end of the spin-up period.
-    """
-    dt = dt.to(u.s)
-    n_buffer = int(np.fix((buffertime / dt).decompose().value))
-    n_sim = int(np.ceil((simtime / dt).decompose().value))
-    return np.arange(-n_buffer, n_sim + 1) * dt
 
 
 def _setup_dirs_():
@@ -2197,4 +2246,4 @@ def bgrid_from_hcs(hcs_particles_r, input_b_ts, model_time, time_out, r_grid, lo
 
 def get_version():
     """ Returns the version of the HUXt package."""
-    return "5.0.3"
+    return "5.1.0"

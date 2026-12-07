@@ -864,87 +864,6 @@ def get_CorTom_long_profile(filepath, lat=0.0 * deg):
     return vr * km_per_s
 
 
-def getMetOfficeWSAandCone(startdate, enddate, datadir=None):
-    """Downloads the most recent WSA output and coneCME files for a given time window from the
-    SWIMMR API. Requires an API key to be set as a system environment variable. Saves WSA and
-    cone files to datadir, which defaults to the current directory. UTC date format is
-    "%Y-%m-%dT%H:%M:%S". Outputs the filepaths to the WSA and cone files.
-    
-    Args:
-        startdate: A DATETIME object representing the start of the download window
-        enddate: A DATETIME object representing the end of the download window,
-                    normally the current forecast date
-        datadir: Optional argument if a non-default download location is needed
-
-    Returns:
-       success: True if both cone and wsa files were successfullly downloaded
-       wsafilepath: filepath for the WSA output
-       conefilepath: filepath for the cone CME file
-       model_time : time-stamp of the associated enlil run
-    """
-    if datadir is None:
-        boundary_dir = get_data_dir()
-    else:
-        boundary_dir = Path(datadir)
-
-    version = 'v1'
-    api_key = os.getenv("UKMO_API")
-    url_base = "https://gateway.api-management.metoffice.cloud/swx_swimmr_s4/1.0"
-
-    startdatestr = startdate.strftime("%Y-%m-%dT%H:%M:%S")
-    enddatestr = enddate.strftime("%Y-%m-%dT%H:%M:%S")
-
-    request_url = (url_base + "/" + version + "/data/swc-enlil-wsa?from=" +
-                   startdatestr + "&to=" + enddatestr)
-    response = requests.get(request_url, headers={"accept": "application/json", "apikey": api_key},
-                            timeout=60)
-
-    success = False
-    wsafilepath = ''
-    conefilepath = ''
-    model_time = ''
-    if response.status_code == 200:
-
-        # Convert to json
-        js = response.json()
-        nfiles = len(js['data'])
-
-        # get the latest file
-        i = nfiles - 1
-        found_wsa = False
-        found_cone = False
-
-        # start with the most recent file and work back in time
-        while i > 0:
-            model_time = js['data'][i]['model_run_time']
-            wsa_file_name = js['data'][i]['gong_file']
-            cone_file_name = js['data'][i]['cone_file']
-
-            wsa_file_url = url_base + "/" + version + "/" + wsa_file_name
-            cone_file_url = url_base + "/" + version + "/" + cone_file_name
-
-            if not found_wsa:
-                response_wsa = requests.get(wsa_file_url, headers={"apikey": api_key}, timeout=60)
-                if response_wsa.status_code == 200:
-                    wsafilepath = boundary_dir.joinpath(wsa_file_name)
-                    with open(wsafilepath, "wb") as file_out:
-                        file_out.write(response_wsa.content)
-                    found_wsa = True
-            if not found_cone:
-                response_cone = requests.get(cone_file_url, headers={"apikey": api_key}, timeout=60)
-                if response_cone.status_code == 200:
-                    conefilepath = boundary_dir.joinpath(cone_file_name)
-                    with open(conefilepath, "wb") as file_out:
-                        file_out.write(response_cone.content)
-                    found_cone = True
-            i = i - 1
-            if found_wsa and found_cone:
-                success = True
-                break
-
-    return success, wsafilepath, conefilepath, model_time
-
-
 def get_omni(starttime, endtime):
     """
     A function to grab and process the OMNI COHO1HR data using FIDO
@@ -1210,7 +1129,7 @@ def set_time_dependent_boundary(vgrid_carr, time_grid, starttime, simtime, r_min
                                 frame='sidereal', lon_start=0 * rad, lon_stop=2 * np.pi * rad,
                                 lon_out=np.nan, bgrid_carr=np.nan, track_cmes=True):
     """
-    A function to compute an explicitly time dependent inner boundary condition for HUXt,
+    A function to compute an explicitly time-dependent inner boundary condition for HUXt,
     rather than due to
     synodic/sidereal rotation of static coronal structure.
 
@@ -1218,13 +1137,13 @@ def set_time_dependent_boundary(vgrid_carr, time_grid, starttime, simtime, r_min
         vgrid_carr: input solar wind speed as a function of Carrington longitude and time
         time_grid: time steps (in MJD) of vgrid_carr
         starttime: The datetime object giving the start of the HUXt run
-        simtime: The duration fo the HUXt run (in u.day)
+        simtime: The duration of the HUXt run (in u.day)
         r_min: Specify the inner boundary radius of HUXt, defaults to 1 AU
         r_max: Specify the outer boundary radius of HUXt, defaults to 6 AU
         dt_scale: The output timestep of HUXt in terms of multiples of the intrinsic timestep.
         latitude: The latitude (from the equator) to run HUXt along
         frame: String, "synodic" or "sidereal", specifying the rotating frame of reference
-        lon_out: Longitude for single 1-d run. Frame will be synodic
+        lon_out: Longitude for a single 1-d run. Frame will be synodic
         lon_start: Longitude of one edge of the longitudinal domain of HUXt
         lon_stop: Longitude of the other edge of the longitudinal domain of HUXt
         bgrid_carr: input magnetic polarity as a function of Carrington longitude and time
@@ -1262,10 +1181,8 @@ def set_time_dependent_boundary(vgrid_carr, time_grid, starttime, simtime, r_min
                        frame=frame, track_cmes=track_cmes)
 
     # extract the values from the model class
-    buffertime = model.buffertime  # standard buffer time seems insufficient
     simtime = model.simtime
     frame = model.frame
-    dt = model.dt
     cr_lon_init = model.cr_lon_init
 
     latitude = model.latitude
@@ -1279,7 +1196,7 @@ def set_time_dependent_boundary(vgrid_carr, time_grid, starttime, simtime, r_min
         rotation_period = constants['sidereal_period']
 
     # compute the model time step
-    model_time = h.model_time_grid(buffertime, simtime, dt)
+    model_time = model.model_time
 
     # interpolate the solar wind speed onto the model grid
     # variables to store the input conditions.
@@ -1336,7 +1253,7 @@ def set_time_dependent_boundary(vgrid_carr, time_grid, starttime, simtime, r_min
                            dt_scale=dt_scale, latitude=latitude,
                            frame='synodic',
                            lon_out=lon_out,
-                           input_v_ts=input_ambient_ts,
+                           input_v_ts=input_ambient_ts * km_per_s,
                            input_b_ts=input_ambient_ts_b,
                            input_t_ts=model_time,
                            track_cmes=track_cmes)
@@ -1348,7 +1265,7 @@ def set_time_dependent_boundary(vgrid_carr, time_grid, starttime, simtime, r_min
                            dt_scale=dt_scale, latitude=latitude,
                            frame=frame,
                            lon_start=lon_start, lon_stop=lon_stop,
-                           input_v_ts=input_ambient_ts,
+                           input_v_ts=input_ambient_ts * km_per_s,
                            input_b_ts=input_ambient_ts_b,
                            input_t_ts=model_time,
                            track_cmes=track_cmes)
@@ -1363,7 +1280,7 @@ def set_time_dependent_boundary(vgrid_carr, time_grid, starttime, simtime, r_min
                            dt_scale=dt_scale, latitude=latitude,
                            frame='synodic',
                            lon_out=lon_out,
-                           input_v_ts=input_ambient_ts,
+                           input_v_ts=input_ambient_ts * km_per_s,
                            input_t_ts=model_time,
                            track_cmes=track_cmes)
 
@@ -1375,7 +1292,7 @@ def set_time_dependent_boundary(vgrid_carr, time_grid, starttime, simtime, r_min
                            dt_scale=dt_scale, latitude=latitude,
                            frame=frame,
                            lon_start=lon_start, lon_stop=lon_stop,
-                           input_v_ts=input_ambient_ts,
+                           input_v_ts=input_ambient_ts * km_per_s,
                            input_t_ts=model_time,
                            track_cmes=track_cmes)
 
@@ -1416,7 +1333,7 @@ def generate_vCarr_from_OMNI(runstart, runend, nlon_grid=None, omni_input=None, 
     Args:
         runstart: Start time as a datetime
         runend: End time as a datetime
-        nlon_grid: Int. If none specified, will be set to the current HUXt value (usually 128)
+        nlon_grid: Int. If None, it will be set to the current HUXt value (usually 128)
         omni_input: Optional input for supplying the OMNI data. If None, it will be downloaded
                     at runtime.
         dt: time resolution, in days is 1*u.day.
@@ -1580,7 +1497,7 @@ def generate_vCarr_from_OMNI_DTW(runstart, runend, nlon=None, omni_input=None, r
     Args:
         runstart: Datetime object. Start of the interval
         runend: Datetime object. End of the interval
-        nlon: Int. If none is specified it will be set to the current HUXt value (usually 128)
+        nlon: Int. If None, it will be set to the current HUXt value (usually 128)
         omni_input: Optional input of OMNI data. If left as None is downloaded at runtime.
         res: String. Time averaging of OMNI prior to DTW. Match to longitude:
                      (for nlon = 128, use '5h')
@@ -1848,7 +1765,8 @@ def generate_vCarr_from_OMNI_DTW(runstart, runend, nlon=None, omni_input=None, r
     return time_trim, clon_grid, vcarr_grid_trim, -bcarr_grid_trim
 
 
-def get_DONKI_ICMEs(startdate, enddate, location='Earth', ICME_duration=1.5 * day):
+def get_DONKI_ICMEs(startdate, enddate, location='Earth', ICME_duration=1.5 * u.day,
+                    min_quality=1):
     """
     Scrape the DONKI database of interplanetary shocks at Earth or STEREO, to create a
     pseudo-ICME list in the same
@@ -1858,6 +1776,9 @@ def get_DONKI_ICMEs(startdate, enddate, location='Earth', ICME_duration=1.5 * da
         enddate: Datetime of the end of the window
         location: Earth or STEREO A/B
         ICME_duration: Timespan of the assumed ICME duration. Should have units of days.
+         min_quality: Minimum DONKI ``quality`` rating to include. Valid values
+                     are -1 (all), 0 (weak or better), 1 (some signatures or
+                     better; default), and 2 (clear signatures only).
 
     Returns:
         icmes: A dataframe of ICMEs
@@ -1865,36 +1786,52 @@ def get_DONKI_ICMEs(startdate, enddate, location='Earth', ICME_duration=1.5 * da
     # scrape the DONKI database of interplanetary shocks at Earth or STEREO. Create
     # a pseudo-ICME list in the same format as Cane and Richardson
 
+    # New API cannot ask for more than 60 days of data. For now raise an error if more than 60 days
+    # are requested
+    if (enddate - startdate).days > 60:
+        raise ValueError('DONKI API doesnt permit requests for more than 60 days of data.  Please '
+                         'reduce the time window.')
+
+    min_quality = int(min_quality)
+    if min_quality not in (-1, 0, 1, 2):
+        raise ValueError('min_quality must be -1, 0, 1, or 2')
+
     # construct the url
     startdate_str = startdate.strftime('%Y-%m-%d')
     stopdate_str = enddate.strftime('%Y-%m-%d')
-    url_head = "https://kauai.ccmc.gsfc.nasa.gov/DONKI/WS/get/IPS?startDate="
+    url_head = "https://ccmc.gsfc.nasa.gov/DONKI-API/get/IPS?startDate="
     url = url_head + startdate_str + '&endDate=' + stopdate_str
 
-    # read the json file
-    with urlopen(url) as response:
-        if response.status == 200:
-            data = json.loads(response.read().decode("utf-8"))
+    # Read the JSON response.
+    response = urlopen(url)
 
-            # convert to DataFrame
-            df = pd.DataFrame(data)
+    if response.status == 200:
+        data = json.loads(response.read().decode("utf-8"))
 
-            # only include ICMEs at given location
-            mask = df['location'] == location
-            icmes = df[mask]
-            icmes = icmes.reset_index()
+        # convert to DataFrame
+        df = pd.DataFrame(data)
 
-            # put it in the same format as the Cane&Richardson ICME list
-            n_cme = len(icmes)
-            for i in range(0, n_cme):
-                icmes.loc[i, 'Shock_time'] = datetime.strptime(icmes.loc[i, 'eventTime'],
-                                                                 '%Y-%m-%dT%H:%MZ')
+        # Only include ICMEs at the requested location and quality. Treat a
+        # missing quality as DONKI's -1 (unspecified) rating.
+        quality_values = (
+            df['quality'] if 'quality' in df else pd.Series(-1, index=df.index)
+        )
+        quality = pd.to_numeric(quality_values, errors='coerce').fillna(-1)
+        mask = (df['location'] == location) & (quality >= min_quality)
+        icmes = df[mask].reset_index()
 
-            # add a guess at the ICME end time
-            icmes['ICME_end'] = icmes['Shock_time'] + timedelta(days=ICME_duration.value)
-        else:
-            print("No repsonse for " + url)
-            icmes = None
+        # Put it in the same format as the Cane & Richardson ICME list. Assign
+        # the full column so an empty filtered result still has the schema that
+        # removeICMEs expects.
+        icmes['Shock_time'] = pd.to_datetime(
+            icmes['eventTime'], format='%Y-%m-%dT%H:%MZ'
+        )
+
+        # add a guess at the ICME end time
+        icmes['ICME_end'] = icmes['Shock_time'] + datetime.timedelta(days=ICME_duration.value)
+    else:
+        print("No response for " + url)
+        icmes = None
 
     return icmes
 
@@ -1915,7 +1852,7 @@ def get_DONKI_coneCMEs(startdate, enddate, mostAccOnly='true', catalog='ALL', fe
 
     startdate_str = startdate.strftime('%Y-%m-%d')
     stopdate_str = enddate.strftime('%Y-%m-%d')
-    url_head = "https://kauai.ccmc.gsfc.nasa.gov/DONKI/WS/get/CMEAnalysis?startDate="
+    url_head = "https://ccmc.gsfc.nasa.gov/DONKI-API/get/CMEAnalysis?startDate="
     url_1 = url_head + startdate_str + '&endDate=' + stopdate_str
     url_2 = '&mostAccurateOnly=' + mostAccOnly + '&feature=' + feature
     url_3 = '&catalog=' + catalog
