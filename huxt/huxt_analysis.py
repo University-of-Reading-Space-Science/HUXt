@@ -1,20 +1,21 @@
 """
 This module contains the main plotting and analysis functions for HUXt.
 """
+
 import datetime
 from pathlib import Path
 
-from appdirs import user_data_dir
 import astropy.units as u
-from astropy.time import Time
-import matplotlib.pyplot as plt
 import matplotlib as mpl
-from matplotlib.animation import FuncAnimation
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import sunpy
+from appdirs import user_data_dir
+from astropy.time import Time
+from matplotlib.animation import FuncAnimation
 from numba import jit
 from scipy.optimize import minimize
-import sunpy
 from sunpy.coordinates import get_horizons_coord
 
 from huxt import huxt as h
@@ -34,16 +35,30 @@ rad = u.rad
 deg = u.deg
 solRad = u.solRad
 
+singleton_nan = np.array(np.nan)
+
+
 def get_figure_dir():
     """Get the path to the output directory for figures and animations"""
-    figure_dir = Path(user_data_dir(appname='huxt', appauthor=False), "figures")
+    figure_dir = Path(user_data_dir(appname="huxt", appauthor=False), "figures")
     figure_dir.mkdir(parents=True, exist_ok=True)
     return figure_dir
 
 
 @u.quantity_input(time=day)
-def plot(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan, minimalplot=False,
-         plotHCS=True, annotateplot=True, trace_earth_connection=False, plot_rmax=None):
+def plot(
+    model,
+    time,
+    save=False,
+    tag="",
+    fighandle=np.nan,
+    axhandle=np.nan,
+    minimalplot=False,
+    plotHCS=True,
+    annotateplot=True,
+    trace_earth_connection=False,
+    plot_rmax=None,
+):
     """
     Make a contour plot on a polar axis of the solar wind solution at a specific time.
     Args:
@@ -65,7 +80,9 @@ def plot(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan, min
     """
 
     if (time < model.time_out.min()) | (time > (model.time_out.max())):
-        print("Error, input time outside span of model times. Defaulting to closest time")
+        print(
+            "Error, input time outside span of model times. Defaulting to closest time"
+        )
 
     # if no fig and axis handles are given, create a new figure
     if isinstance(fighandle, float):
@@ -98,7 +115,7 @@ def plot(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan, min
                 id_match = np.argwhere(lon_arr == lo)[0][0]
                 v[:, id_match] = v_sub[:, i]
         else:
-            print('Warning: Trying to contour single radial solution will fail.')
+            print("Warning: Trying to contour single radial solution will fail.")
     else:
         v = v_sub
 
@@ -110,11 +127,11 @@ def plot(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan, min
     pad = v[:, 0].reshape((v.shape[0], 1))
     v = np.concatenate((v, pad), axis=1)
 
-    mymap.set_over('lightgrey')
+    mymap.set_over("lightgrey")
     mymap.set_under([0, 0, 0])
     levels = np.arange(plotvmin, plotvmax + dv, dv)
 
-    cnt = ax.contourf(lon, radius, v, levels=levels, cmap=mymap, extend='both')
+    cnt = ax.contourf(lon, radius, v, levels=levels, cmap=mymap, extend="both")
 
     cnt.set(edgecolor="face")
 
@@ -123,23 +140,22 @@ def plot(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan, min
         cme_colors = get_cme_colors()
         for j, cme in enumerate(model.cmes):
             cid = np.mod(j, len(cme_colors))
-            cme_lons = cme.coords[id_t]['lon']
-            cme_r = cme.coords[id_t]['r'].to(solRad)
+            cme_lons = cme.coords[id_t]["lon"]
+            cme_r = cme.coords[id_t]["r"].to(solRad)
             if np.any(np.isfinite(cme_r)):
                 # Pad out to close the profile.
                 cme_lons = np.append(cme_lons, cme_lons[0])
                 cme_r = np.append(cme_r, cme_r[0])
-                ax.plot(cme_lons, cme_r, '-', color=cme_colors[cid], linewidth=3)
+                ax.plot(cme_lons, cme_r, "-", color=cme_colors[cid], linewidth=3)
 
     ax.set_ylim(0, model.r.value.max())
     ax.set_yticklabels([])
     ax.set_xticklabels([])
 
     # plot the Sun
-    ax.plot(0, 0, 'o', color=[1.0, 0.5, 0.25], markersize=16)
+    ax.plot(0, 0, "o", color=[1.0, 0.5, 0.25], markersize=16)
 
     if not minimalplot:
-
         # determine which bodies should be plotted
         planet_list = get_planets_to_plot(model)
         spacecraft_list = get_spacecraft_to_plot(model)
@@ -150,20 +166,34 @@ def plot(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan, min
         for body in observers_list:
             obs = model.get_observer(body)
             deltalon = 0.0 * rad
-            if model.frame == 'sidereal':
-                earth_pos = model.get_observer('EARTH')
+            if model.frame == "sidereal":
+                earth_pos = model.get_observer("EARTH")
                 deltalon = earth_pos.lon_hae[id_t] - earth_pos.lon_hae[0]
 
             obslon = zerototwopi(obs.lon[id_t] + deltalon)
-            ax.plot(obslon, obs.r[id_t], markersize=14, color=styles[body]['color'],
-                    marker=styles[body]['marker'], linestyle='', label=body)
+            ax.plot(
+                obslon,
+                obs.r[id_t],
+                markersize=14,
+                color=styles[body]["color"],
+                marker=styles[body]["marker"],
+                linestyle="",
+                label=body,
+            )
 
         # Add on a legend.
         if annotateplot:
-            ax.legend(ncol=len(observers_list), loc='lower center', frameon=False, fontsize=14,
-                      handletextpad=0.1, columnspacing=0.5,  bbox_to_anchor=(0.5, -0.18))
+            ax.legend(
+                ncol=len(observers_list),
+                loc="lower center",
+                frameon=False,
+                fontsize=14,
+                handletextpad=0.1,
+                columnspacing=0.5,
+                bbox_to_anchor=(0.5, -0.18),
+            )
 
-        ax.patch.set_facecolor('slategrey')
+        ax.patch.set_facecolor("slategrey")
         pos = ax.get_position()
         new_pos = (pos.x0, pos.y0 + 0.1, pos.width, pos.height)
         ax.set_position(new_pos)
@@ -176,17 +206,29 @@ def plot(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan, min
         bottom = pos.y0 - dh
         wid = pos.width - 2 * dw
         cbaxes = fig.add_axes((left, bottom, wid * 0.84, 0.03))
-        cbar1 = fig.colorbar(cnt, cax=cbaxes, orientation='horizontal')
+        cbar1 = fig.colorbar(cnt, cax=cbaxes, orientation="horizontal")
         cbar1.set_ticks(np.arange(plotvmin, plotvmax, dv * 10))
-        cbaxes.text(1.15, -0.4, ylab, fontsize=15, transform=cbaxes.transAxes,
-                    horizontalalignment='center')
+        cbaxes.text(
+            1.15,
+            -0.4,
+            ylab,
+            fontsize=15,
+            transform=cbaxes.transAxes,
+            horizontalalignment="center",
+        )
 
         if annotateplot:
             # Add label
             label = f"{model.time_out[id_t].to(day).value:3.2f} days"
-            label = label + '\n ' + (model.time_init + time).strftime('%Y-%m-%d %H:%M')
-            ax.text(0.98, -0.01, label, fontsize=15, transform=ax.transAxes,
-                    horizontalalignment='right')
+            label = label + "\n " + (model.time_init + time).strftime("%Y-%m-%d %H:%M")
+            ax.text(
+                0.98,
+                -0.01,
+                label,
+                fontsize=15,
+                transform=ax.transAxes,
+                horizontalalignment="right",
+            )
 
             label = f"HUXt2D \nLat: {model.latitude.to(deg).value:3.0f} deg"
             ax.text(0.02, -0.01, label, fontsize=15, transform=ax.transAxes)
@@ -194,16 +236,20 @@ def plot(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan, min
         # plot any tracked streaklines
         if model.track_streak:
             nstreak = len(model.streak_particles_r[0, :, 0, 0])
-            for istreak in range(0, nstreak):
+            for istreak in range(nstreak):
                 # construct the streakline from multiple rotations
                 nrot = len(model.streak_particles_r[0, 0, :, 0])
                 streak_r = []
                 streak_lon = []
-                for irot in range(0, nrot):
+                for irot in range(nrot):
                     streak_lon = streak_lon + model.lon.value.tolist()
-                    streak_r = streak_r + (
-                            model.streak_particles_r[id_t, istreak, irot, :] *
-                            km.to(solRad)).value.tolist()
+                    streak_r = (
+                        streak_r
+                        + (
+                            model.streak_particles_r[id_t, istreak, irot, :]
+                            * km.to(solRad)
+                        ).value.tolist()
+                    )
 
                 # get the real values for plotting
                 mask = np.isfinite(streak_r)
@@ -235,18 +281,18 @@ def plot(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan, min
                         plotlon = np.append(outer_lon, plotlon)
 
                 # plot the streakline
-                ax.plot(plotlon, plotr, 'k')
+                ax.plot(plotlon, plotr, "k")
 
         # plot any HCS that have been traced
-        if plotHCS and hasattr(model, 'b_grid'):
-            for i in range(0, len(model.hcs_particles_r[:, 0, 0, 0])):
+        if plotHCS and hasattr(model, "b_grid"):
+            for i in range(len(model.hcs_particles_r[:, 0, 0, 0])):
                 r = model.hcs_particles_r[i, id_t, 0, :] * km.to(solRad)
                 lons = model.lon
-                ax.plot(lons, r, 'w.')
+                ax.plot(lons, r, "w.")
 
     if trace_earth_connection:
         plotlon, plotr, _, _ = find_Earth_connected_field_line(model, time)
-        ax.plot(plotlon, plotr, 'w')
+        ax.plot(plotlon, plotr, "w")
 
     if plot_rmax:
         ax.set_rmax(plot_rmax)
@@ -261,8 +307,16 @@ def plot(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan, min
     return fig, ax
 
 
-def animate(model, tag, duration=10, fps=20, plotHCS=True, trace_earth_connection=False,
-            outputfilepath='', plot_rmax=None):
+def animate(
+    model,
+    tag,
+    duration=10,
+    fps=20,
+    plotHCS=True,
+    trace_earth_connection=False,
+    outputfilepath="",
+    plot_rmax=None,
+):
     """
     Animate the model solution and save as an MP4.
     Args:
@@ -279,11 +333,17 @@ def animate(model, tag, duration=10, fps=20, plotHCS=True, trace_earth_connectio
         None
     """
 
-    interval = (1/fps)*1000
-    nframes = int(duration*1000/interval)
+    interval = (1 / fps) * 1000
+    nframes = int(duration * 1000 / interval)
 
-    exp_time = int(nframes*0.2)
-    print('Rendering ' + str(nframes) + ' frames. Expected time: ' + str(exp_time) + ' secs')
+    exp_time = int(nframes * 0.2)
+    print(
+        "Rendering "
+        + str(nframes)
+        + " frames. Expected time: "
+        + str(exp_time)
+        + " secs"
+    )
 
     def make_frame(frame):
         """
@@ -294,12 +354,19 @@ def animate(model, tag, duration=10, fps=20, plotHCS=True, trace_earth_connectio
             frame: An image array for rendering to movie clip.
         """
         plt.clf()  # Clear the previous frame
-        ax = fig.add_subplot(111, projection='polar')
+        ax = fig.add_subplot(111, projection="polar")
 
         # Get the time index closest to this fraction of movie duration
         i = np.int32((model.nt_out - 1) * frame / nframes)
-        plot(model, model.time_out[i], fighandle=fig, axhandle=ax, plotHCS=plotHCS,
-             trace_earth_connection=trace_earth_connection, plot_rmax=plot_rmax)
+        plot(
+            model,
+            model.time_out[i],
+            fighandle=fig,
+            axhandle=ax,
+            plotHCS=plotHCS,
+            trace_earth_connection=trace_earth_connection,
+            plot_rmax=plot_rmax,
+        )
         return frame
 
     # Create a new figure
@@ -318,11 +385,11 @@ def animate(model, tag, duration=10, fps=20, plotHCS=True, trace_earth_connectio
         filepath = figure_dir.joinpath(filename)
 
     # Save the animation as a movie file
-    ani.save(filepath, writer='ffmpeg')
-    print('mp4 file written to ' + str(filepath))
+    ani.save(filepath, writer="ffmpeg")
+    print("mp4 file written to " + str(filepath))
 
 
-def plot_radial(model, time, lon, save=False, tag=''):
+def plot_radial(model, time, lon, save=False, tag=""):
     """
     Plot the radial solar wind profile at the model time closest to the specified time.
     Args:
@@ -337,16 +404,19 @@ def plot_radial(model, time, lon, save=False, tag=''):
     """
 
     if (time < model.time_out.min()) | (time > (model.time_out.max())):
-        print("Error, input time outside span of model times. Defaulting to closest time")
+        print(
+            "Error, input time outside span of model times. Defaulting to closest time"
+        )
         id_t = np.argmin(np.abs(model.time_out - time))
         time = model.time_out[id_t]
 
-    if model.lon.size != 1:
-        if (lon < model.lon.min()) | (lon > (model.lon.max())):
-            print("Error, input lon outside range of model longitudes. Defaulting to"
-                  " closest longitude")
-            id_lon = np.argmin(np.abs(model.lon - lon))
-            lon = model.lon[id_lon]
+    if model.lon.size != 1 and (lon < model.lon.min()) | (lon > (model.lon.max())):
+        print(
+            "Error, input lon outside range of model longitudes. Defaulting to"
+            " closest longitude"
+        )
+        id_lon = np.argmin(np.abs(model.lon - lon))
+        lon = model.lon[id_lon]
 
     fig, ax = plt.subplots(figsize=(14, 7))
     # Get plotting data
@@ -360,8 +430,8 @@ def plot_radial(model, time, lon, save=False, tag=''):
         id_lon = np.argmin(np.abs(model.lon - lon))
         lon_out = model.lon[id_lon].to(deg).value
 
-    ylab = 'Solar Wind Speed (km/s)'
-    ax.plot(model.r, model.v_grid[id_t, :, id_lon], 'k-')
+    ylab = "Solar Wind Speed (km/s)"
+    ax.plot(model.r, model.v_grid[id_t, :, id_lon], "k-")
     ymin = 200
     ymax = 1000
 
@@ -370,11 +440,11 @@ def plot_radial(model, time, lon, save=False, tag=''):
     for c, cme in enumerate(model.cmes):
         cc = np.mod(c, len(cme_colors))
 
-        lon_cme = cme.coords[id_t]['lon']
-        r_cme = cme.coords[id_t]['r'].to(solRad)
+        lon_cme = cme.coords[id_t]["lon"]
+        r_cme = cme.coords[id_t]["r"].to(solRad)
 
-        id_front = cme.coords[id_t]['front_id'] == 1.0
-        id_back = cme.coords[id_t]['front_id'] == 0.0
+        id_front = cme.coords[id_t]["front_id"] == 1.0
+        id_back = cme.coords[id_t]["front_id"] == 0.0
         r_front = r_cme[id_front]
         lon_front = lon_cme[id_front]
         r_back = r_cme[id_back]
@@ -387,13 +457,18 @@ def plot_radial(model, time, lon, save=False, tag=''):
 
         id_cme = (model.r >= r_back) & (model.r <= r_front)
         label = f"CME {c:02d}"
-        ax.plot(model.r[id_cme], model.v_grid[id_t, id_cme, id_lon], '.',
-                color=cme_colors[cc], label=label)
+        ax.plot(
+            model.r[id_cme],
+            model.v_grid[id_t, id_cme, id_lon],
+            ".",
+            color=cme_colors[cc],
+            label=label,
+        )
 
     ax.set_ylim(ymin, ymax)
     ax.set_ylabel(ylab)
     ax.set_xlim(model.r.value.min(), model.r.value.max())
-    ax.set_xlabel('Radial distance ($R_{sun}$)')
+    ax.set_xlabel("Radial distance ($R_{sun}$)")
 
     fig.subplots_adjust(left=0.1, bottom=0.1, right=0.95, top=0.95)
 
@@ -414,7 +489,7 @@ def plot_radial(model, time, lon, save=False, tag=''):
     return fig, ax
 
 
-def plot_timeseries(model, radius, lon, save=False, tag=''):
+def plot_timeseries(model, radius, lon, save=False, tag=""):
     """
     Plot the solar wind model timeseries at model radius and longitude closest to those specified.
     Args:
@@ -431,10 +506,14 @@ def plot_timeseries(model, radius, lon, save=False, tag=''):
     if (radius < model.r.min()) | (radius > (model.r.max())):
         print("Error, specified radius outside of model radial grid")
 
-    if model.lon.size != 1:
-        if (lon < model.lon.min() - model.dlon) | (lon > model.lon.max() + model.dlon):
-            print("Error, input lon outside range of model longitudes. "
-                  "Defaulting to closest longitude")
+    lon_min = model.lon.min() - model.dlon
+    lon_max = model.lon.max() + model.dlon
+    if model.lon.size != 1 and ((lon < lon_min) | (lon > lon_max)):
+
+            print(
+                "Error, input lon outside range of model longitudes. "
+                "Defaulting to closest longitude"
+            )
             id_lon = np.argmin(np.abs(model.lon - lon))
             lon = model.lon[id_lon]
 
@@ -451,15 +530,15 @@ def plot_timeseries(model, radius, lon, save=False, tag=''):
 
     t_day = model.time_out.to(day)
 
-    ax.plot(t_day, model.v_grid[:, id_r, id_lon], 'k-')
-    ylab = 'Solar Wind Speed (km/s)'
+    ax.plot(t_day, model.v_grid[:, id_r, id_lon], "k-")
+    ylab = "Solar Wind Speed (km/s)"
     ymin = 200
     ymax = 1000
 
     ax.set_ylim(ymin, ymax)
     ax.set_ylabel(ylab)
     ax.set_xlim(t_day.value.min(), t_day.value.max())
-    ax.set_xlabel('Time (days)')
+    ax.set_xlabel("Time (days)")
 
     fig.subplots_adjust(left=0.1, bottom=0.1, right=0.95, top=0.95)
 
@@ -482,9 +561,9 @@ def plot_timeseries(model, radius, lon, save=False, tag=''):
     return fig, ax
 
 
-def get_observer_timeseries(model, observer='Earth', suppress_warning=False):
+def get_observer_timeseries(model, observer="Earth", suppress_warning=False):
     """
-    Compute the solar wind time series at an observer location. Returns a pandas dataframe with the 
+    Compute the solar wind time series at an observer location. Returns a pandas dataframe with the
     solar wind speed time series interpolated from the model solution using the
     observer ephemeris. Nearest neighbour interpolation in r, linear interpolation in longitude.
     Args:
@@ -495,26 +574,28 @@ def get_observer_timeseries(model, observer='Earth', suppress_warning=False):
          time_series: A pandas dataframe giving time series of solar wind speed, and if it exists
                       in the HUXt solution, the magnetic field polarity, at the observer.
     """
-    earth_pos = model.get_observer('Earth')
+    earth_pos = model.get_observer("Earth")
     obs_pos = model.get_observer(observer)
 
     # find the model coords of Earth as a function of time
-    if model.frame == 'sidereal':
+    if model.frame == "sidereal":
         deltalon = earth_pos.lon_hae - earth_pos.lon_hae[0]
         model_lon_earth = zerototwopi(earth_pos.lon.value + deltalon.value)
-    elif model.frame == 'synodic':
+    elif model.frame == "synodic":
         model_lon_earth = earth_pos.lon.value
 
     # find the model coords of the given osberver as a function of time
     deltalon = obs_pos.lon_hae - earth_pos.lon_hae
     model_lon_obs = zerototwopi(model_lon_earth + deltalon.value)
 
-    if (model.frame == 'sidereal') & (model.nlon == 1) & (not suppress_warning):
-        print("Warning: HUXt configured for a 1-D run in the sidereal frame. This simulation will"
-              " not work correctly with functions like huxt_analysis.get_observer_time_series()")
+    if (model.frame == "sidereal") & (model.nlon == 1) & (not suppress_warning):
+        print(
+            "Warning: HUXt configured for a 1-D run in the sidereal frame. This simulation will"
+            " not work correctly with functions like huxt_analysis.get_observer_time_series()"
+        )
 
     if model.nlon == 1 and not suppress_warning:
-        print('Single longitude simulated. Extracting time series at Observer r')
+        print("Single longitude simulated. Extracting time series at Observer r")
 
     time = np.ones(model.nt_out) * np.nan
     mjd = np.ones(model.nt_out) * np.nan
@@ -534,13 +615,20 @@ def get_observer_timeseries(model, observer='Earth', suppress_warning=False):
         id_lon = np.argmin(np.abs(model_lons - model_lon_obs[t]))
 
         # check whether the observer is within the model domain
-        if ((obs_pos.r[t].value < model.r[0].value) or (obs_pos.r[t].value > model.r[-1].value) or
-           ((abs(model_lons[id_lon] - model_lon_obs[t]) > model.dlon.value) and
-           (abs(model_lons[id_lon] + 2 * np.pi - model_lon_obs[t]) > model.dlon.value))):
-
+        if (
+            (obs_pos.r[t].value < model.r[0].value)
+            or (obs_pos.r[t].value > model.r[-1].value)
+            or (
+                (abs(model_lons[id_lon] - model_lon_obs[t]) > model.dlon.value)
+                and (
+                    abs(model_lons[id_lon] + 2 * np.pi - model_lon_obs[t])
+                    > model.dlon.value
+                )
+            )
+        ):
             bpol[t] = np.nan
             speed[t] = np.nan
-            print('Outside model domain')
+            print("Outside model domain")
         else:
             # find the nearest R coord
             id_r = np.argmin(np.abs(model.r.value - obs_pos.r[t].value))
@@ -549,19 +637,35 @@ def get_observer_timeseries(model, observer='Earth', suppress_warning=False):
             # then interpolate the values in longitude
             if model.nlon == 1:
                 speed[t] = model.v_grid[t, id_r, 0].value
-                if hasattr(model, 'b_grid'):
+                if hasattr(model, "b_grid"):
                     bpol[t] = model.b_grid[t, id_r, 0]
             else:
-                speed[t] = np.interp(model_lon_obs[t], model.lon.value,
-                                     model.v_grid[t, id_r, :].value, period=2 * np.pi)
-                if hasattr(model, 'b_grid'):
-                    bpol[t] = np.interp(model_lon_obs[t], model.lon.value,
-                                        model.b_grid[t, id_r, :], period=2 * np.pi)
+                speed[t] = np.interp(
+                    model_lon_obs[t],
+                    model.lon.value,
+                    model.v_grid[t, id_r, :].value,
+                    period=2 * np.pi,
+                )
+                if hasattr(model, "b_grid"):
+                    bpol[t] = np.interp(
+                        model_lon_obs[t],
+                        model.lon.value,
+                        model.b_grid[t, id_r, :],
+                        period=2 * np.pi,
+                    )
 
-    time = pd.to_datetime(time, unit='D', origin='julian')
+    time = pd.to_datetime(time, unit="D", origin="julian")
 
-    time_series = pd.DataFrame(data={'time': time, 'r': radius, 'lon': lon,
-                                     'vsw': speed, 'bpol': bpol, 'mjd': mjd})
+    time_series = pd.DataFrame(
+        data={
+            "time": time,
+            "r": radius,
+            "lon": lon,
+            "vsw": speed,
+            "bpol": bpol,
+            "mjd": mjd,
+        }
+    )
     return time_series
 
 
@@ -569,30 +673,30 @@ def get_HUXt_at_position_HEEQ(model, target_mjd, target_r, target_lon_heeq):
     """
     Extract and return HUXt fields at a generic set of locations. Assumes that the object is on the
     latitudinal plane of the model.
-    
+
     Args:
         model: The HUXt model class for the solved run.
         target_mjd: Time at which values should be extracted, as MJD
         target_r: radial distance at which values should be extracted, in rS
         target_lon_heeq: HEEQ lon at which values should be extracted, in radians
-        
+
     Returns:
        time_series: A pandas dataframe giving time series of solar wind speed, and if it exists in
                     the HUXt solution, the magnetic field polarity, at the observer.
     """
 
-    tim_mjd = model.time_init.mjd + model.time_out.value/(24 * 60 * 60)
-    earth_pos = model.get_observer('Earth')
+    tim_mjd = model.time_init.mjd + model.time_out.value / (24 * 60 * 60)
+    earth_pos = model.get_observer("Earth")
 
     # find the model coords of Earth as a function of time
-    if model.frame == 'sidereal':
+    if model.frame == "sidereal":
         e_deltalon = earth_pos.lon_hae - earth_pos.lon_hae[0]
         model_lon_earth = zerototwopi(earth_pos.lon.value + e_deltalon.value)
-    elif model.frame == 'synodic':
+    elif model.frame == "synodic":
         model_lon_earth = earth_pos.lon.value
 
     if model.nlon == 1:
-        print('Single longitude simulated. Extracting time series at Observer r')
+        print("Single longitude simulated. Extracting time series at Observer r")
 
     # find only the time stamps that are within the model run
     nt = len(target_mjd)
@@ -601,11 +705,9 @@ def get_HUXt_at_position_HEEQ(model, target_mjd, target_r, target_lon_heeq):
     speed = np.ones(nt) * np.nan
     bpol = np.ones(nt) * np.nan
 
-    for t in range(0, nt):
-
+    for t in range(nt):
         # check the required time is within the model run
         if (target_mjd[t] >= tim_mjd[0]) & (target_mjd[t] <= tim_mjd[-1]):
-
             # find the nearest time index in the HUXt run
             id_t = np.argmin(np.abs(tim_mjd - target_mjd[t]))
 
@@ -620,13 +722,20 @@ def get_HUXt_at_position_HEEQ(model, target_mjd, target_r, target_lon_heeq):
             id_lon = np.argmin(np.abs(model_lons - model_lon_obs))
 
             # check whether the observer radius is within the model domain
-            if ((target_r[t] < model.r[0].value) or (target_r[t] > model.r[-1].value) or
-               ((abs(model_lons[id_lon] - model_lon_obs) > model.dlon.value) and
-               (abs(model_lons[id_lon] + 2 * np.pi - model_lon_obs) > model.dlon.value))):
-
+            if (
+                (target_r[t] < model.r[0].value)
+                or (target_r[t] > model.r[-1].value)
+                or (
+                    (abs(model_lons[id_lon] - model_lon_obs) > model.dlon.value)
+                    and (
+                        abs(model_lons[id_lon] + 2 * np.pi - model_lon_obs)
+                        > model.dlon.value
+                    )
+                )
+            ):
                 bpol[t] = np.nan
                 speed[t] = np.nan
-                print('r or lon outside model domain')
+                print("r or lon outside model domain")
             else:
                 # find the nearest R coord
                 id_r = np.argmin(np.abs(model.r.value - target_r[t]))
@@ -635,27 +744,43 @@ def get_HUXt_at_position_HEEQ(model, target_mjd, target_r, target_lon_heeq):
                 # then interpolate the values in longitude
                 if model.nlon == 1:
                     speed[t] = model.v_grid[id_t, id_r, 0].value
-                    if hasattr(model, 'b_grid'):
+                    if hasattr(model, "b_grid"):
                         bpol[t] = model.b_grid[id_t, id_r, 0]
                 else:
-                    speed[t] = np.interp(model_lon_obs, model.lon.value,
-                                         model.v_grid[id_t, id_r, :].value, period=2 * np.pi)
-                    if hasattr(model, 'b_grid'):
-                        bpol[t] = np.interp(model_lon_obs, model.lon.value,
-                                            model.b_grid[id_t, id_r, :], period=2 * np.pi)
+                    speed[t] = np.interp(
+                        model_lon_obs,
+                        model.lon.value,
+                        model.v_grid[id_t, id_r, :].value,
+                        period=2 * np.pi,
+                    )
+                    if hasattr(model, "b_grid"):
+                        bpol[t] = np.interp(
+                            model_lon_obs,
+                            model.lon.value,
+                            model.b_grid[id_t, id_r, :],
+                            period=2 * np.pi,
+                        )
         else:
-            print('time outside model domain')
+            print("time outside model domain")
 
     base = pd.Timestamp("1858-11-17 00:00:00")
-    datetimes = base + pd.to_timedelta(target_mjd, unit='D')
+    datetimes = base + pd.to_timedelta(target_mjd, unit="D")
 
-    time_series = pd.DataFrame(data={'time': datetimes, 'r': radius, 'lon': lon, 'vsw': speed,
-                                     'bpol': bpol, 'mjd': target_mjd})
+    time_series = pd.DataFrame(
+        data={
+            "time": datetimes,
+            "r": radius,
+            "lon": lon,
+            "vsw": speed,
+            "bpol": bpol,
+            "mjd": target_mjd,
+        }
+    )
 
     return time_series
 
 
-def plot_earth_timeseries(model, plot_omni=True, save=False, tag=''):
+def plot_earth_timeseries(model, plot_omni=True, save=False, tag=""):
     """
     A function to plot the HUXt Earth time series. With an option to download and plot OMNI data.
     Args:
@@ -669,47 +794,51 @@ def plot_earth_timeseries(model, plot_omni=True, save=False, tag=''):
 
     """
 
-    huxt_ts = get_observer_timeseries(model, observer='Earth')
+    huxt_ts = get_observer_timeseries(model, observer="Earth")
 
     # 2-panel plot if the B polarity has been traced
-    if hasattr(model, 'b_grid'):
+    if hasattr(model, "b_grid"):
         fig, axs = plt.subplots(2, 1, figsize=(14, 7))
-        axs[1].plot(huxt_ts['time'], np.sign(huxt_ts['bpol']), 'k.', label='HUXt')
-        axs[1].set_ylabel('B polarity')
+        axs[1].plot(huxt_ts["time"], np.sign(huxt_ts["bpol"]), "k.", label="HUXt")
+        axs[1].set_ylabel("B polarity")
     else:
         fig, axs = plt.subplots(1, 1, figsize=(14, 4))
         axs = np.array([axs])
 
-    axs[0].plot(huxt_ts['time'], huxt_ts['vsw'], 'k', label='HUXt')
+    axs[0].plot(huxt_ts["time"], huxt_ts["vsw"], "k", label="HUXt")
     axs[0].set_ylim(250, 1000)
 
-    starttime = huxt_ts['time'][0]
-    endtime = huxt_ts['time'][len(huxt_ts) - 1]
+    starttime = huxt_ts["time"][0]
+    endtime = huxt_ts["time"][len(huxt_ts) - 1]
 
     if plot_omni:
         # grab the omni data
         data = hin.get_omni(starttime, endtime)
         # plot the period of interest
-        mask = (data['datetime'] >= starttime) & (data['datetime'] <= endtime)
+        mask = (data["datetime"] >= starttime) & (data["datetime"] <= endtime)
         plotdata = data[mask]
-        axs[0].plot(plotdata['datetime'], plotdata['V'], 'r', label='OMNI')
+        axs[0].plot(plotdata["datetime"], plotdata["V"], "r", label="OMNI")
 
-        if hasattr(model, 'b_grid'):
-            axs[1].plot(plotdata['datetime'], -np.sign(plotdata['BX_GSE']) * 0.92, 'r.',
-                        label='OMNI')
+        if hasattr(model, "b_grid"):
+            axs[1].plot(
+                plotdata["datetime"],
+                -np.sign(plotdata["BX_GSE"]) * 0.92,
+                "r.",
+                label="OMNI",
+            )
             axs[1].set_ylim(-1.1, 1.1)
 
     for a in axs:
         a.set_xlim(starttime, endtime)
         a.legend()
 
-    axs[0].set_ylabel('Solar Wind Speed (km/s)')
+    axs[0].set_ylabel("Solar Wind Speed (km/s)")
 
     if axs.size == 1:
-        axs[0].set_xlabel('Date')
+        axs[0].set_xlabel("Date")
     elif axs.size == 2:
         axs[0].set_xticklabels([])
-        axs[1].set_xlabel('Date')
+        axs[1].set_xlabel("Date")
 
     fig.subplots_adjust(left=0.07, bottom=0.08, right=0.99, top=0.97, hspace=0.05)
 
@@ -724,8 +853,15 @@ def plot_earth_timeseries(model, plot_omni=True, save=False, tag=''):
 
 
 @u.quantity_input(time=day)
-def plot3d_radial_lat_slice(model3d, time, lon=np.nan * deg, save=False, tag='', fighandle=np.nan,
-                            axhandle=np.nan):
+def plot3d_radial_lat_slice(
+    model3d,
+    time,
+    lon=np.nan * deg,
+    save=False,
+    tag="",
+    fighandle=np.nan,
+    axhandle=np.nan,
+):
     """
     Make a contour plot on a polar axis for the radial-latitudinal plane of the solar wind
     solution at a fixed time and longitude.
@@ -750,7 +886,9 @@ def plot3d_radial_lat_slice(model3d, time, lon=np.nan * deg, save=False, tag='',
     model = model3d.HUXtlat[0]
 
     if (time < model.time_out.min()) | (time > (model.time_out.max())):
-        print("Error, input time outside span of model times. Defaulting to closest time")
+        print(
+            "Error, input time outside span of model times. Defaulting to closest time"
+        )
 
     id_t = np.argmin(np.abs(model.time_out - time))
 
@@ -764,7 +902,7 @@ def plot3d_radial_lat_slice(model3d, time, lon=np.nan * deg, save=False, tag='',
 
     # loop over latitudes and extract the radial profiles
     mercut = np.ones((len(model.r), model3d.nlat))
-    for n in range(0, model3d.nlat):
+    for n in range(model3d.nlat):
         model = model3d.HUXtlat[n]
         mercut[:, n] = model.v_grid[id_t, :, id_lon]
 
@@ -772,7 +910,7 @@ def plot3d_radial_lat_slice(model3d, time, lon=np.nan * deg, save=False, tag='',
     # make a copy
     mymap = type(orig_cmap)(orig_cmap.colors)
 
-    mymap.set_over('lightgrey')
+    mymap.set_over("lightgrey")
     mymap.set_under([0, 0, 0])
     levels = np.arange(plotvmin, plotvmax + dv, dv)
 
@@ -783,22 +921,22 @@ def plot3d_radial_lat_slice(model3d, time, lon=np.nan * deg, save=False, tag='',
         fig = fighandle
         ax = axhandle
 
-    cnt = ax.contourf(model3d.lat.to(rad), model.r, mercut, levels=levels, cmap=mymap,
-                      extend='both')
+    cnt = ax.contourf(
+        model3d.lat.to(rad), model.r, mercut, levels=levels, cmap=mymap, extend="both"
+    )
 
     # Set edge colour of contours the same, for good rendering in PDFs
     cnt.set_edgecolor("face")
 
     # Trace the CME boundaries
     cme_colors = get_cme_colors()
-    for n in range(0, len(model.cmes)):
-
+    for n in range(len(model.cmes)):
         # Get latitudes
         lats = model3d.lat
 
         cme_r_front = np.ones(model3d.nlat) * np.nan
         cme_r_back = np.ones(model3d.nlat) * np.nan
-        for ilat in range(0, model3d.nlat):
+        for ilat in range(model3d.nlat):
             model = model3d.HUXtlat[ilat]
 
             cme_r_front[ilat] = model.cme_particles_r[n, id_t, 0, id_lon]
@@ -829,8 +967,9 @@ def plot3d_radial_lat_slice(model3d, time, lon=np.nan * deg, save=False, tag='',
             lats = np.hstack([lat_front, lat_back, lat_front[0]])
             cme_r = np.hstack([cme_r_front, cme_r_back, cme_r_front[0]])
 
-            ax.plot(lats.to(rad), (cme_r * km).to(solRad), color=cme_colors[n],
-                    linewidth=3)
+            ax.plot(
+                lats.to(rad), (cme_r * km).to(solRad), color=cme_colors[n], linewidth=3
+            )
 
     # determine which bodies should be plotted
     planet_list = get_planets_to_plot(model)
@@ -838,7 +977,7 @@ def plot3d_radial_lat_slice(model3d, time, lon=np.nan * deg, save=False, tag='',
     observer_list = planet_list + spacecraft_list
 
     if model.r[0] > 200 * solRad:
-        observer_list = ['EARTH', 'MARS', 'JUPITER', 'SATURN']
+        observer_list = ["EARTH", "MARS", "JUPITER", "SATURN"]
 
     styles = observer_styles()
     # Add on observers
@@ -847,27 +986,39 @@ def plot3d_radial_lat_slice(model3d, time, lon=np.nan * deg, save=False, tag='',
         deltalon = 0.0 * rad
 
         # adjust body longitude for the frame
-        if model.frame == 'sidereal':
-            earth_pos = model.get_observer('EARTH')
+        if model.frame == "sidereal":
+            earth_pos = model.get_observer("EARTH")
             deltalon = earth_pos.lon_hae[id_t] - earth_pos.lon_hae[0]
 
         bodylon = zerototwopi(obs.lon[id_t] + deltalon)
         # plot bodies that are close to being in the plane
         if abs(bodylon - lon_out) < model.dlon * 2:
-            ax.plot(obs.lat[id_t], obs.r[id_t], markersize=16, label=body, linestyle='',
-                    marker=styles[body]['marker'], color=styles[body]['color'])
+            ax.plot(
+                obs.lat[id_t],
+                obs.r[id_t],
+                markersize=16,
+                label=body,
+                linestyle="",
+                marker=styles[body]["marker"],
+                color=styles[body]["color"],
+            )
 
     # Add on a legend.
-    fig.legend(ncol=len(observer_list), loc='lower center', frameon=False, handletextpad=0.1,
-               columnspacing=0.5)
+    fig.legend(
+        ncol=len(observer_list),
+        loc="lower center",
+        frameon=False,
+        handletextpad=0.1,
+        columnspacing=0.5,
+    )
 
-    ax.patch.set_facecolor('slategrey')
+    ax.patch.set_facecolor("slategrey")
     fig.subplots_adjust(left=0.05, bottom=0.16, right=0.95, top=0.99)
 
     ax.set_ylim(0, model.r.value.max())
     ax.set_yticklabels([])
     ax.set_xticklabels([])
-    ax.patch.set_facecolor('slategrey')
+    ax.patch.set_facecolor("slategrey")
     fig.subplots_adjust(left=0.05, bottom=0.16, right=0.95, top=0.99)
 
     # Add colour bar
@@ -878,13 +1029,13 @@ def plot3d_radial_lat_slice(model3d, time, lon=np.nan * deg, save=False, tag='',
     bottom = pos.y0 - dh
     wid = pos.width - 2 * dw
     cbaxes = fig.add_axes((left, bottom, wid, 0.03))
-    cbar1 = fig.colorbar(cnt, cax=cbaxes, orientation='horizontal')
+    cbar1 = fig.colorbar(cnt, cax=cbaxes, orientation="horizontal")
     cbar1.set_label(ylab)
     cbar1.set_ticks(np.arange(plotvmin, plotvmax, dv * 10))
 
     # Add label
     label = f"   Time: {model.time_out[id_t].to(day).value:3.2f} days"
-    label = label + '\n ' + (model.time_init + time).strftime('%Y-%m-%d %H:%M')
+    label = label + "\n " + (model.time_init + time).strftime("%Y-%m-%d %H:%M")
     fig.text(0.70, pos.y0, label, fontsize=16)
 
     label = f"HUXt3D \nLong: {lon_out.to(deg).value:3.1f} deg"
@@ -900,7 +1051,7 @@ def plot3d_radial_lat_slice(model3d, time, lon=np.nan * deg, save=False, tag='',
     return fig, ax
 
 
-def animate_3d(model3d, lon=0.0 * deg, tag='', duration=10, fps=20, outputfilepath=''):
+def animate_3d(model3d, lon=0.0 * deg, tag="", duration=10, fps=20, outputfilepath=""):
     """
     Animate the model solution and save as an MP4.
     Args:
@@ -915,11 +1066,17 @@ def animate_3d(model3d, lon=0.0 * deg, tag='', duration=10, fps=20, outputfilepa
     """
     model = model3d.HUXtlat[0]
 
-    interval = (1/fps)*1000
-    nframes = int(duration*1000/interval)
+    interval = (1 / fps) * 1000
+    nframes = int(duration * 1000 / interval)
 
-    exp_time = int(nframes*0.2)
-    print('Rendering ' + str(nframes) + ' frames. Expected time: ' + str(exp_time) + ' secs')
+    exp_time = int(nframes * 0.2)
+    print(
+        "Rendering "
+        + str(nframes)
+        + " frames. Expected time: "
+        + str(exp_time)
+        + " secs"
+    )
 
     def make_frame3d(frame):
         """v
@@ -930,11 +1087,13 @@ def animate_3d(model3d, lon=0.0 * deg, tag='', duration=10, fps=20, outputfilepa
             frame: An image array for rendering to movie clip.
         """
         plt.clf()  # Clear the previous frame
-        ax = fig.add_subplot(111, projection='polar')
+        ax = fig.add_subplot(111, projection="polar")
 
         # Get the time index closest to this fraction of movie duration
         i = np.int32((model.nt_out - 1) * frame / nframes)
-        plot3d_radial_lat_slice(model3d, model.time_out[i], lon, fighandle=fig, axhandle=ax)
+        plot3d_radial_lat_slice(
+            model3d, model.time_out[i], lon, fighandle=fig, axhandle=ax
+        )
         return frame
 
     # Create a new figure
@@ -952,13 +1111,21 @@ def animate_3d(model3d, lon=0.0 * deg, tag='', duration=10, fps=20, outputfilepa
         filepath = figure_dir.joinpath(filename)
 
     # Save the animation as a movie file
-    ani.save(filepath, writer='ffmpeg')
-    print('mp4 file written to ' + str(filepath))
+    ani.save(filepath, writer="ffmpeg")
+    print("mp4 file written to " + str(filepath))
 
 
 @u.quantity_input(time=day)
-def plot_bpol(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan, minimalplot=False,
-              plotHCS=True):
+def plot_bpol(
+    model,
+    time,
+    save=False,
+    tag="",
+    fighandle=np.nan,
+    axhandle=np.nan,
+    minimalplot=False,
+    plotHCS=True,
+):
     """
     Make a contour plot on a polar axis of the solar wind solution at a specific time.
     Args:
@@ -976,7 +1143,9 @@ def plot_bpol(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan
     """
 
     if (time < model.time_out.min()) | (time > (model.time_out.max())):
-        print("Error, input time outside span of model times. Defaulting to closest time")
+        print(
+            "Error, input time outside span of model times. Defaulting to closest time"
+        )
 
     id_t = np.argmin(np.abs(model.time_out - time))
 
@@ -998,7 +1167,7 @@ def plot_bpol(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan
                 id_match = np.argwhere(lon_arr == lo)[0][0]
                 v[:, id_match] = v_sub[:, i]
         else:
-            print('Warning: Trying to contour single radial solution will fail.')
+            print("Warning: Trying to contour single radial solution will fail.")
     else:
         v = v_sub
 
@@ -1010,7 +1179,7 @@ def plot_bpol(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan
     pad = v[:, 0].reshape((v.shape[0], 1))
     v = np.concatenate((v, pad), axis=1)
 
-    mymap.set_over('lightgrey')
+    mymap.set_over("lightgrey")
     mymap.set_under([0, 0, 0])
     levels = np.arange(plotvmin, plotvmax + dv, dv)
 
@@ -1021,7 +1190,7 @@ def plot_bpol(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan
         fig = fighandle
         ax = axhandle
 
-    cnt = ax.contourf(lon, radius, v, levels=levels, cmap=mymap, extend='both')
+    cnt = ax.contourf(lon, radius, v, levels=levels, cmap=mymap, extend="both")
 
     # Set edge colour of contours the same, for good rendering in PDFs
     cnt.set_edgecolor("face")
@@ -1030,46 +1199,57 @@ def plot_bpol(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan
     cme_colors = get_cme_colors()
     for j, cme in enumerate(model.cmes):
         cid = np.mod(j, len(cme_colors))
-        cme_lons = cme.coords[id_t]['lon']
-        cme_r = cme.coords[id_t]['r'].to(solRad)
+        cme_lons = cme.coords[id_t]["lon"]
+        cme_r = cme.coords[id_t]["r"].to(solRad)
         if np.any(np.isfinite(cme_r)):
             # Pad out to close the profile.
             cme_lons = np.append(cme_lons, cme_lons[0])
             cme_r = np.append(cme_r, cme_r[0])
-            ax.plot(cme_lons, cme_r, '-', color=cme_colors[cid], linewidth=3)
+            ax.plot(cme_lons, cme_r, "-", color=cme_colors[cid], linewidth=3)
 
     ax.set_ylim(0, model.r.value.max())
     ax.set_yticklabels([])
     ax.set_xticklabels([])
 
     if not minimalplot:
-
         # determine which bodies should be plotted
         planet_list = get_planets_to_plot(model)
         spacecraft_list = get_spacecraft_to_plot(model)
         observer_list = planet_list + spacecraft_list
 
         if model.r[0] > 200 * solRad:
-            observer_list = ['EARTH', 'MARS', 'JUPITER', 'SATURN']
+            observer_list = ["EARTH", "MARS", "JUPITER", "SATURN"]
 
         styles = observer_styles()
         # Add on observers
         for body in observer_list:
             obs = model.get_observer(body)
             deltalon = 0.0 * rad
-            if model.frame == 'sidereal':
-                earth_pos = model.get_observer('EARTH')
+            if model.frame == "sidereal":
+                earth_pos = model.get_observer("EARTH")
                 deltalon = earth_pos.lon_hae[id_t] - earth_pos.lon_hae[0]
 
             obslon = zerototwopi(obs.lon[id_t] + deltalon)
-            ax.plot(obslon, obs.r[id_t],  markersize=16, label=body, linestyle='',
-                    marker=styles[body]['marker'], color=styles[body]['color'])
+            ax.plot(
+                obslon,
+                obs.r[id_t],
+                markersize=16,
+                label=body,
+                linestyle="",
+                marker=styles[body]["marker"],
+                color=styles[body]["color"],
+            )
 
         # Add on a legend.
-        fig.legend(ncol=len(observer_list), loc='lower center', frameon=False, handletextpad=0.1,
-                   columnspacing=0.5)
+        fig.legend(
+            ncol=len(observer_list),
+            loc="lower center",
+            frameon=False,
+            handletextpad=0.1,
+            columnspacing=0.5,
+        )
 
-        ax.patch.set_facecolor('slategrey')
+        ax.patch.set_facecolor("slategrey")
         fig.subplots_adjust(left=0.05, bottom=0.16, right=0.95, top=0.99)
 
         # Add colour bar
@@ -1080,13 +1260,13 @@ def plot_bpol(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan
         bottom = pos.y0 - dh
         wid = pos.width - 2 * dw
         cbaxes = fig.add_axes((left, bottom, wid, 0.03))
-        cbar1 = fig.colorbar(cnt, cax=cbaxes, orientation='horizontal')
+        cbar1 = fig.colorbar(cnt, cax=cbaxes, orientation="horizontal")
         cbar1.set_label(ylab)
         cbar1.set_ticks(np.arange(plotvmin, plotvmax, 1))
 
         # Add label
         label = f"   Time: {model.time_out[id_t].to(day).value:3.2f} days"
-        label = label + '\n ' + (model.time_init + time).strftime('%Y-%m-%d %H:%M')
+        label = label + "\n " + (model.time_init + time).strftime("%Y-%m-%d %H:%M")
         fig.text(0.70, pos.y0, label, fontsize=16)
 
         label = "HUXt2D"
@@ -1095,16 +1275,20 @@ def plot_bpol(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan
         # plot any tracked streaklines
         if model.track_streak:
             nstreak = len(model.streak_particles_r[0, :, 0, 0])
-            for istreak in range(0, nstreak):
+            for istreak in range(nstreak):
                 # construct the streakline from multiple rotations
                 nrot = len(model.streak_particles_r[0, 0, :, 0])
                 streak_r = []
                 streak_lon = []
-                for irot in range(0, nrot):
+                for irot in range(nrot):
                     streak_lon = streak_lon + model.lon.value.tolist()
-                    streak_r = streak_r + (
-                            model.streak_particles_r[id_t, istreak, irot, :] *
-                            km.to(solRad)).value.tolist()
+                    streak_r = (
+                        streak_r
+                        + (
+                            model.streak_particles_r[id_t, istreak, irot, :]
+                            * km.to(solRad)
+                        ).value.tolist()
+                    )
 
                     # add the inner boundary position too
                 mask = np.isfinite(streak_r)
@@ -1117,14 +1301,14 @@ def plot_bpol(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan
                     plotlon = np.append(plotlon, foot_lon + model.dlon.value / 2)
                     plotr = np.append(plotr, model.r[0].to(solRad).value)
 
-                ax.plot(plotlon, plotr, 'k')
+                ax.plot(plotlon, plotr, "k")
 
         # plot any HCS that have been traced
-        if plotHCS and hasattr(model, 'b_grid'):
-            for i in range(0, len(model.hcs_particles_r[:, 0, 0, 0])):
+        if plotHCS and hasattr(model, "b_grid"):
+            for i in range(len(model.hcs_particles_r[:, 0, 0, 0])):
                 r = model.hcs_particles_r[i, id_t, 0, :] * km.to(solRad)
                 lons = model.lon
-                ax.plot(lons, r, 'k.')
+                ax.plot(lons, r, "k.")
 
     if save:
         cr_num = np.int32(model.cr_num.value)
@@ -1137,11 +1321,19 @@ def plot_bpol(model, time, save=False, tag='', fighandle=np.nan, axhandle=np.nan
 
 
 @jit(nopython=True)
-def trace_field_line_out(v_trl_kms, longrid_rad, rgrid_km, tgrid_s, start_lon, time_start_s,
-                         time_stop_s, rot_period_s):
+def trace_field_line_out(
+    v_trl_kms,
+    longrid_rad,
+    rgrid_km,
+    tgrid_s,
+    start_lon,
+    time_start_s,
+    time_stop_s,
+    rot_period_s,
+):
     """
     Trace a field line through an exixisting model run. Model must output with dt_scale = 1
-    
+
     Args:
         v_trl_kms: model.v_grid.value - the speed as a funciton of time, radius and longitude
         longrid_rad: model.lon.to(rad).value - the longitude grid in radians
@@ -1186,29 +1378,35 @@ def trace_field_line_out(v_trl_kms, longrid_rad, rgrid_km, tgrid_s, start_lon, t
         r_streak_km[id_t, id_lon] = rgrid_km[0]
 
         # find the time when the next longitude will need a test particle
-        id_t = id_t + int(dt_phi_s/dt_s)
+        id_t = id_t + int(dt_phi_s / dt_s)
         id_lon = id_lon + 1
         if id_lon >= nlon:
             id_lon = 0
 
     # move each particle forward
     for it in range(id_t_start, id_t_stop):  # loop through the required time range
-        for ilon in range(0, nlon):  # loop through each longitude and move the particles forward
+        for ilon in range(
+            nlon
+        ):  # loop through each longitude and move the particles forward
             if ~np.isnan(r_streak_km[it, ilon]):
-                v_test_kms = np.interp(r_streak_km[it, ilon], rgrid_km, v_trl_kms[it, :, ilon])
-                r_streak_km[it+1, ilon] = r_streak_km[it, ilon] + v_test_kms * dt_s
+                v_test_kms = np.interp(
+                    r_streak_km[it, ilon], rgrid_km, v_trl_kms[it, :, ilon]
+                )
+                r_streak_km[it + 1, ilon] = r_streak_km[it, ilon] + v_test_kms * dt_s
 
-                if r_streak_km[it+1, ilon] > rgrid_km[-1]:
-                    r_streak_km[it+1, ilon] = np.nan
+                if r_streak_km[it + 1, ilon] > rgrid_km[-1]:
+                    r_streak_km[it + 1, ilon] = np.nan
 
     return r_streak_km[id_t_stop, :]
 
 
 @jit(nopython=True)
-def min_distance_streakline_point(streak_lon_rad, streak_r_km, point_lon_rad, point_r_km, d=5000):
+def min_distance_streakline_point(
+    streak_lon_rad, streak_r_km, point_lon_rad, point_r_km, d=5000
+):
     """
     Return the minimum distance between a given field line and a fixed point (e.g. Earth)
-    
+
     Args:
         streak_lon_rad: Longitudes of fieldline
         streak_r_km: Radial distances of fiedline
@@ -1232,7 +1430,7 @@ def min_distance_streakline_point(streak_lon_rad, streak_r_km, point_lon_rad, po
     ert_y = point_r_km * np.sin(point_lon_rad)
 
     # Calculate cumulative distances between consecutive points
-    dist_along_line = np.sqrt(np.diff(x)**2 + np.diff(y)**2)
+    dist_along_line = np.sqrt(np.diff(x) ** 2 + np.diff(y) ** 2)
     cumulative_distances = np.nancumsum(dist_along_line)
 
     # Pad cumulative_distances with a zero at the beginning
@@ -1250,27 +1448,29 @@ def min_distance_streakline_point(streak_lon_rad, streak_r_km, point_lon_rad, po
     inty = np.interp(dummy_x, padded_cumulative_distances, y)
 
     # find the closest point to Earth
-    distances = np.sqrt((intx - ert_x)**2 + (inty - ert_y)**2)
+    distances = np.sqrt((intx - ert_x) ** 2 + (inty - ert_y) ** 2)
 
     # Replace NaN values with a large value
     distances[np.isnan(distances)] = np.inf
     i = np.argmin(distances)
 
     # convert the closest point back to r, lon
-    r = np.sqrt(intx[i]**2 + inty[i]**2)
+    r = np.sqrt(intx[i] ** 2 + inty[i] ** 2)
     theta = np.arctan2(inty[i], intx[i])
 
     return distances[i], r, theta
 
 
 @jit(nopython=True)
-def respinup_model(v_trl_kms, tgrid_s, rgrid_km, longrid_rad, rot_period_s, buffer_time_s):
+def respinup_model(
+    v_trl_kms, tgrid_s, rgrid_km, longrid_rad, rot_period_s, buffer_time_s
+):
     """
-    recreate steady-state solar wind conditions during the spin-up period 
+    recreate steady-state solar wind conditions during the spin-up period
     to enable field-line tracing near the start of a model run
-    
+
     Args:
-        v_trl_kms: model.v_grid.value - 
+        v_trl_kms: model.v_grid.value -
         tgrid_s: model.time_out.to(seconds).value - the time grid in seconds
         rgrid_km: model.r.to(u.km).value - the radial grid in km
         longrid_rad: model.lon.to(rad).value - the longitude grid in radians
@@ -1288,7 +1488,7 @@ def respinup_model(v_trl_kms, tgrid_s, rgrid_km, longrid_rad, rot_period_s, buff
     nr = len(rgrid_km)
 
     # get the exact starting time
-    nsteps = int(np.ceil(buffer_time_s/dt_s))
+    nsteps = int(np.ceil(buffer_time_s / dt_s))
     spinup_tgrid_s = np.arange(-nsteps * dt_s, 0, dt_s)
     new_tgrid_s = np.append(spinup_tgrid_s, tgrid_s)
 
@@ -1298,20 +1498,29 @@ def respinup_model(v_trl_kms, tgrid_s, rgrid_km, longrid_rad, rot_period_s, buff
 
     for t, spinup_t in enumerate(spinup_tgrid_s):
         dt = -1 * spinup_t
-        dlon = np.mod(2*np.pi * dt / rot_period_s, 2*np.pi)
-        this_lons = np.mod(longrid_rad + dlon, 2*np.pi)
-        for r in range(0, nr):
-            new_v_trl_kms[t, r, :] = np.interp(this_lons, longrid_rad, v_trl_kms[0, r, :])
+        dlon = np.mod(2 * np.pi * dt / rot_period_s, 2 * np.pi)
+        this_lons = np.mod(longrid_rad + dlon, 2 * np.pi)
+        for r in range(nr):
+            new_v_trl_kms[t, r, :] = np.interp(
+                this_lons, longrid_rad, v_trl_kms[0, r, :]
+            )
 
     return new_v_trl_kms, new_tgrid_s
 
 
 @jit(nopython=True)
-def _return_distance_for_given_t_(t, start_lon, v_trl_kms=np.array(np.nan),
-                                  longrid_rad=np.array(np.nan), rgrid_km=np.array(np.nan),
-                                  tgrid_s=np.array(np.nan), time_stop_s=np.array(np.nan),
-                                  Earth_lon_rad=np.nan, Earth_r_km=np.nan, rot_period_s=np.nan):
-
+def _return_distance_for_given_t_(
+    t,
+    start_lon,
+    v_trl_kms=singleton_nan,
+    longrid_rad=singleton_nan,
+    rgrid_km=singleton_nan,
+    tgrid_s=singleton_nan,
+    time_stop_s=singleton_nan,
+    Earth_lon_rad=np.nan,
+    Earth_r_km=np.nan,
+    rot_period_s=np.nan,
+):
     """
     Function to be minimised. Finds the closest time step for a given longitude
     """
@@ -1320,45 +1529,73 @@ def _return_distance_for_given_t_(t, start_lon, v_trl_kms=np.array(np.nan),
     start_lon = np.mod(start_lon, 2 * np.pi)
 
     # first trace the field line
-    r_streak = trace_field_line_out(v_trl_kms, longrid_rad, rgrid_km, tgrid_s, start_lon, t,
-                                    time_stop_s, rot_period_s)
+    r_streak = trace_field_line_out(
+        v_trl_kms,
+        longrid_rad,
+        rgrid_km,
+        tgrid_s,
+        start_lon,
+        t,
+        time_stop_s,
+        rot_period_s,
+    )
 
     #  the longitude points starting at the initial lon
-    rel_lons = np.mod(longrid_rad - start_lon, 2*np.pi)
+    rel_lons = np.mod(longrid_rad - start_lon, 2 * np.pi)
     sort_indices = np.argsort(rel_lons)
     plotlon = longrid_rad[sort_indices]
     plotr = r_streak[sort_indices]
 
     # then compute the distance to Earth
-    dist, _, _ = min_distance_streakline_point(plotlon, plotr, Earth_lon_rad, Earth_r_km)
+    dist, _, _ = min_distance_streakline_point(
+        plotlon, plotr, Earth_lon_rad, Earth_r_km
+    )
 
     return dist
 
 
 @jit(nopython=True)
-def _return_distance_for_given_lon_(start_lon, t, v_trl_kms=np.array(np.nan),
-                                    longrid_rad=np.array(np.nan), rgrid_km=np.array(np.nan),
-                                    tgrid_s=np.array(np.nan), time_stop_s=np.nan,
-                                    Earth_lon_rad=np.nan, Earth_r_km=np.nan, rot_period_s=np.nan):
+def _return_distance_for_given_lon_(
+    start_lon,
+    t,
+    v_trl_kms=singleton_nan,
+    longrid_rad=singleton_nan,
+    rgrid_km=singleton_nan,
+    tgrid_s=singleton_nan,
+    time_stop_s=np.nan,
+    Earth_lon_rad=np.nan,
+    Earth_r_km=np.nan,
+    rot_period_s=np.nan,
+):
     """
     Function to be minimised. This finds the closest longitude for a given timestep
     """
 
     # make sure the longitude is between 0 and 2 pi
-    start_lon = np.mod(start_lon, 2*np.pi)
+    start_lon = np.mod(start_lon, 2 * np.pi)
 
     # first trace the field line
-    r_streak = trace_field_line_out(v_trl_kms, longrid_rad, rgrid_km, tgrid_s, start_lon, t,
-                                    time_stop_s, rot_period_s)
+    r_streak = trace_field_line_out(
+        v_trl_kms,
+        longrid_rad,
+        rgrid_km,
+        tgrid_s,
+        start_lon,
+        t,
+        time_stop_s,
+        rot_period_s,
+    )
 
     # order the longitude points starting at the initial lon
-    rel_lons = np.mod(longrid_rad - start_lon, 2*np.pi)
+    rel_lons = np.mod(longrid_rad - start_lon, 2 * np.pi)
     sort_indices = np.argsort(rel_lons)
     plotlon = longrid_rad[sort_indices]
     plotr = r_streak[sort_indices]
 
     # then compute the distance to Earth
-    dist, _, _ = min_distance_streakline_point(plotlon, plotr, Earth_lon_rad, Earth_r_km)
+    dist, _, _ = min_distance_streakline_point(
+        plotlon, plotr, Earth_lon_rad, Earth_r_km
+    )
 
     return dist
 
@@ -1367,20 +1604,20 @@ def find_Earth_connected_field_line(model, time):
     """
     Locate the Earth connected field line for a completed model run at a given model time
     Re-spins the model if necessary
-    
+
     Args:
         model: The HUXt model class for the solved run. Must be output at dt_scale = 1
         time: The model time at which to trace the field line
     Returns:
         plotlon: The longitudes of the Earth-connected field line (in radians)
-        plotr: The radial distances of the Earth-connected field line (in solar radii, for plotting) 
-        optimal_lon: The model longitude at the field line start, in radians 
+        plotr: The radial distances of the Earth-connected field line (in solar radii, for plotting)
+        optimal_lon: The model longitude at the field line start, in radians
         optimal_t: The time step at the field line start, in seconds from start of model run
     """
 
     assert model.dt_scale == 1
 
-    buffertime = 6 * day  # the tracing this time before the ballistic start time estimate
+    buffertime = 6 * day
     buffer_time_s = buffertime.to(seconds).value
     time_s = time.to(seconds).value
 
@@ -1392,11 +1629,11 @@ def find_Earth_connected_field_line(model, time):
 
     # get the current Earth position, ignore spin up if it's been added
     id_t = np.argmin(np.abs(tgrid_s - time_s))
-    earth_pos = model.get_observer('Earth')
+    earth_pos = model.get_observer("Earth")
     r_Earth_km = earth_pos.r[id_t].to(km).value
-    if model.frame == 'synodic':
+    if model.frame == "synodic":
         lon_Earth_rad = earth_pos.lon[id_t].to(rad).value
-    elif model.frame == 'sidereal':
+    elif model.frame == "sidereal":
         lon_Earth_t = earth_pos.lon_hae[id_t].value
         lon_Earth_0 = earth_pos.lon_hae[0].value
         lon_Earth_rad = zerototwopi(lon_Earth_t - lon_Earth_0)
@@ -1404,12 +1641,13 @@ def find_Earth_connected_field_line(model, time):
     # check if fieldline tracing will need to start before the model run start
     if time < buffertime:
         # see if it's already spun up.
-        if hasattr(model, 'v_grid_spunup'):
+        if hasattr(model, "v_grid_spunup"):
             v_trl_kms = model.v_grid_spunup
             tgrid_s = model.time_spunup
         else:
-            v_trl_kms, tgrid_s = respinup_model(v_trl_kms, tgrid_s, rgrid_km, longrid_rad,
-                                                rot_period_s, buffer_time_s)
+            v_trl_kms, tgrid_s = respinup_model(
+                v_trl_kms, tgrid_s, rgrid_km, longrid_rad, rot_period_s, buffer_time_s
+            )
 
             # store the data in the model class, so it doesn't have to be spun-up again
             model.v_grid_spunup = v_trl_kms
@@ -1419,25 +1657,57 @@ def find_Earth_connected_field_line(model, time):
     start_lon = zerototwopi(lon_Earth_rad - 1)
 
     # first minimise the longitude for a fixed time
-    result = minimize(_return_distance_for_given_lon_, x0=start_lon,
-                      args=(time_start_s, v_trl_kms, longrid_rad, rgrid_km, tgrid_s, time_s,
-                            lon_Earth_rad, r_Earth_km, rot_period_s),
-                      method='Nelder-Mead')
+    result = minimize(
+        _return_distance_for_given_lon_,
+        x0=start_lon,
+        args=(
+            time_start_s,
+            v_trl_kms,
+            longrid_rad,
+            rgrid_km,
+            tgrid_s,
+            time_s,
+            lon_Earth_rad,
+            r_Earth_km,
+            rot_period_s,
+        ),
+        method="Nelder-Mead",
+    )
 
     optimal_params = result.x
     optimal_lon = optimal_params[0]
 
     # then minimise t for the fixed lon
-    result = minimize(_return_distance_for_given_t_, x0=time_start_s,
-                      args=(optimal_lon, v_trl_kms, longrid_rad, rgrid_km, tgrid_s, time_s,
-                            lon_Earth_rad, r_Earth_km, rot_period_s),
-                      method='Nelder-Mead')
+    result = minimize(
+        _return_distance_for_given_t_,
+        x0=time_start_s,
+        args=(
+            optimal_lon,
+            v_trl_kms,
+            longrid_rad,
+            rgrid_km,
+            tgrid_s,
+            time_s,
+            lon_Earth_rad,
+            r_Earth_km,
+            rot_period_s,
+        ),
+        method="Nelder-Mead",
+    )
 
     optimal_params = result.x
     optimal_t = optimal_params[0]
 
-    rstreak = trace_field_line_out(v_trl_kms, longrid_rad, rgrid_km, tgrid_s, optimal_lon,
-                                   optimal_t, time_s, rot_period_s)
+    rstreak = trace_field_line_out(
+        v_trl_kms,
+        longrid_rad,
+        rgrid_km,
+        tgrid_s,
+        optimal_lon,
+        optimal_t,
+        time_s,
+        rot_period_s,
+    )
 
     # make the field line nice for plotting
     # ====================================
@@ -1459,14 +1729,21 @@ def find_Earth_connected_field_line(model, time):
     plotr = np.append(plotr, r_min)
     # compute the long of the footpoint assuming a constant solar wind speed
     dt = (dr * km / (350 * km_per_s)).to(seconds)
-    dlon = (2*np.pi)*(dt/model.rotation_period).value
+    dlon = (2 * np.pi) * (dt / model.rotation_period).value
     plotlon = np.append(plotlon, zerototwopi(plotlon[-1] + dlon))
 
-    return plotlon, (plotr*km).to(solRad).value, optimal_lon, optimal_t
+    return plotlon, (plotr * km).to(solRad).value, optimal_lon, optimal_t
 
 
-def run_WSA_HUXt_td_wedge_about_observer(start_dt, stop_dt, vel_path, vel_format_template,
-                                         obj='Earth', deacc=True, dlat=2*deg):
+def run_WSA_HUXt_td_wedge_about_observer(
+    start_dt,
+    stop_dt,
+    vel_path,
+    vel_format_template,
+    obj="Earth",
+    deacc=True,
+    dlat=2 * deg,
+):
     """
     Parameters
     ----------
@@ -1495,36 +1772,43 @@ def run_WSA_HUXt_td_wedge_about_observer(start_dt, stop_dt, vel_path, vel_format
     r_min = 21.5 * solRad
     simtime = (stop_dt - start_dt).days * day
 
-    if obj == 'Earth':
-        obj = 'geocenter'
+    if obj == "Earth":
+        obj = "geocenter"
 
-    coord = get_horizons_coord(obj, {'start': Time(start_dt + datetime.timedelta(days=2/24)),
-                                     'stop': Time(stop_dt - datetime.timedelta(days=2/24)),
-                                     'step': '1H'})
+    coord = get_horizons_coord(
+        obj,
+        {
+            "start": Time(start_dt + datetime.timedelta(days=2 / 24)),
+            "stop": Time(stop_dt - datetime.timedelta(days=2 / 24)),
+            "step": "1H",
+        },
+    )
     smjd = Time(start_dt).mjd
     fmjd = Time(stop_dt).mjd
 
     # make a dataframe from this
     coords = pd.DataFrame()
-    coords['r_AU'] = coord.radius.value
-    coords['lon_heeq'] = zerototwopi(coord.lon.value * np.pi/180)
-    coords['lat_heeq'] = coord.lat.value * np.pi/180
-    coords['mjd'] = np.linspace(smjd, fmjd, len(coords))
-    coords['datetime'] = Time(coords['mjd'] + 2400000.5, format='jd').to_datetime()
+    coords["r_AU"] = coord.radius.value
+    coords["lon_heeq"] = zerototwopi(coord.lon.value * np.pi / 180)
+    coords["lat_heeq"] = coord.lat.value * np.pi / 180
+    coords["mjd"] = np.linspace(smjd, fmjd, len(coords))
+    coords["datetime"] = Time(coords["mjd"] + 2400000.5, format="jd").to_datetime()
 
     # convert to Carrington longitude for plotting purposes
-    Carrington_coord = coord.transform_to(sunpy.coordinates.HeliographicCarrington(observer="self"))
-    coords['lon_carr'] = Carrington_coord.lon.value * np.pi/180
+    Carrington_coord = coord.transform_to(
+        sunpy.coordinates.HeliographicCarrington(observer="self")
+    )
+    coords["lon_carr"] = Carrington_coord.lon.value * np.pi / 180
 
     # get the required lat range for the HUXt runs
-    obj_max_lat = np.nanmax(coords['lat_heeq'])*180/np.pi
-    obj_min_lat = np.nanmin(coords['lat_heeq'])*180/np.pi
+    obj_max_lat = np.nanmax(coords["lat_heeq"]) * 180 / np.pi
+    obj_min_lat = np.nanmin(coords["lat_heeq"]) * 180 / np.pi
 
     obj_min_lon = 0
-    obj_max_lon = 2*np.pi * simtime.value / 365.25
+    obj_max_lon = 2 * np.pi * simtime.value / 365.25
 
-    obj_min_r = np.min(coords['r_AU']) * 215
-    obj_max_r = np.max(coords['r_AU']) * 215
+    obj_min_r = np.min(coords["r_AU"]) * 215
+    obj_max_r = np.max(coords["r_AU"]) * 215
 
     assert obj_min_r >= r_min.to(solRad).value
 
@@ -1535,43 +1819,55 @@ def run_WSA_HUXt_td_wedge_about_observer(start_dt, stop_dt, vel_path, vel_format
     # run HUXt at each latitude and extract the values at the object's long and r
     huxt_cuts = []
     for lat in lat_list:
-        print('Runnig HUXt at lat = ' + str(lat) + ' degrees')
+        print("Runnig HUXt at lat = " + str(lat) + " degrees")
         thislat = (lat * np.pi / 180) * rad
         # create the HUXt input from the WSA files
-        vlongs, brlongs, _, mjds, _ = hin.huxt_td_input_from_WSA_runs(vel_path, start_dt,
-                                                                stop_dt,
-                                                                latitude=thislat,
-                                                                deacc=deacc,
-                                                                input_res_days=0.1,
-                                                                format_template=vel_format_template)
+        vlongs, brlongs, _, mjds, _ = hin.huxt_td_input_from_WSA_runs(
+            vel_path,
+            start_dt,
+            stop_dt,
+            latitude=thislat,
+            deacc=deacc,
+            input_res_days=0.1,
+            format_template=vel_format_template,
+        )
 
         # set up the model, with (optional) time-dependent bpol boundary conditions
-        model = hin.set_time_dependent_boundary(vlongs, mjds, start_dt, simtime,
-                                                lon_start=obj_min_lon * rad,
-                                                lon_stop=obj_max_lon * rad, r_min=r_min,
-                                                r_max=obj_max_r * solRad,
-                                                bgrid_carr=brlongs, dt_scale=4, latitude=thislat,
-                                                frame='sidereal')
+        model = hin.set_time_dependent_boundary(
+            vlongs,
+            mjds,
+            start_dt,
+            simtime,
+            lon_start=obj_min_lon * rad,
+            lon_stop=obj_max_lon * rad,
+            r_min=r_min,
+            r_max=obj_max_r * solRad,
+            bgrid_carr=brlongs,
+            dt_scale=4,
+            latitude=thislat,
+            frame="sidereal",
+        )
         model.solve([])
 
         # get values at Earth long
-        cut = get_HUXt_at_position_HEEQ(model, coords['mjd'], coords['r_AU']*215,
-                                        coords['lon_heeq'])
+        cut = get_HUXt_at_position_HEEQ(
+            model, coords["mjd"], coords["r_AU"] * 215, coords["lon_heeq"]
+        )
         huxt_cuts.append(cut)
 
     # now interpolate the extracted series to the object's latitude
     # copy the basic info across
     huxtvals = huxt_cuts[0]
-    huxt_ts = huxtvals[['time', 'mjd', 'r']].copy()
+    huxt_ts = huxtvals[["time", "mjd", "r"]].copy()
 
     # loop through each time step and interpolate in lat
     for t in range(len(huxtvals)):
         # get this lat
-        lat_t = np.interp(huxtvals.loc[t, 'mjd'], coords['mjd'], coords['lat_heeq'])
-        b_lat_t = [df.loc[t, 'bpol'] if t in df.index else None for df in huxt_cuts]
-        huxt_ts.loc[t, 'bpol'] = np.interp(lat_t, np.deg2rad(lat_list), b_lat_t)
-        v_lat_t = [df.loc[t, 'vsw'] if t in df.index else None for df in huxt_cuts]
-        huxt_ts.loc[t, 'vsw'] = np.interp(lat_t, np.deg2rad(lat_list), v_lat_t)
+        lat_t = np.interp(huxtvals.loc[t, "mjd"], coords["mjd"], coords["lat_heeq"])
+        b_lat_t = [df.loc[t, "bpol"] if t in df.index else None for df in huxt_cuts]
+        huxt_ts.loc[t, "bpol"] = np.interp(lat_t, np.deg2rad(lat_list), b_lat_t)
+        v_lat_t = [df.loc[t, "vsw"] if t in df.index else None for df in huxt_cuts]
+        huxt_ts.loc[t, "vsw"] = np.interp(lat_t, np.deg2rad(lat_list), v_lat_t)
 
     return huxt_ts
 
@@ -1607,18 +1903,20 @@ def observer_styles():
     spacecraft.
     """
 
-    styles = {'MERCURY': {'marker': 'o', 'color': 'darkviolet'},
-              'VENUS': {'marker': 'o', 'color': 'hotpink'},
-              'EARTH': {'marker': 'o', 'color': 'black'},
-              'MARS': {'marker': 'o', 'color': 'lightcoral'},
-              'JUPITER': {'marker': 'o', 'color': 'darkorange'},
-              'SATURN': {'marker': 'o', 'color': 'moccasin'},
-              'ACE': {'marker': '^', 'color': 'tab:gray'},
-              'STA': {'marker': '^', 'color': 'tab:red'},
-              'STB': {'marker': '^', 'color': 'tab:cyan'},
-              'PSP': {'marker': '^', 'color': 'tab:orange'},
-              'SOLO': {'marker': '^', 'color': 'tab:pink'},
-              'ULYSSES': {'marker': '^', 'color': 'tab:brown'}}
+    styles = {
+        "MERCURY": {"marker": "o", "color": "darkviolet"},
+        "VENUS": {"marker": "o", "color": "hotpink"},
+        "EARTH": {"marker": "o", "color": "black"},
+        "MARS": {"marker": "o", "color": "lightcoral"},
+        "JUPITER": {"marker": "o", "color": "darkorange"},
+        "SATURN": {"marker": "o", "color": "moccasin"},
+        "ACE": {"marker": "^", "color": "tab:gray"},
+        "STA": {"marker": "^", "color": "tab:red"},
+        "STB": {"marker": "^", "color": "tab:cyan"},
+        "PSP": {"marker": "^", "color": "tab:orange"},
+        "SOLO": {"marker": "^", "color": "tab:pink"},
+        "ULYSSES": {"marker": "^", "color": "tab:brown"},
+    }
 
     return styles
 
@@ -1631,49 +1929,48 @@ def get_planets_to_plot(model):
     Returns:
         planet_list: A list of planets to plot.
     """
-    planet_list = ['EARTH']
+    planet_list = ["EARTH"]
     if model.r[-1] < 350 * solRad:
-        planet_list.append('VENUS')
-        planet_list.append('MERCURY')
+        planet_list.append("VENUS")
+        planet_list.append("MERCURY")
     if model.r[-1] > 350 * solRad:
-        planet_list.append('MARS')
+        planet_list.append("MARS")
     if model.r[-1] > 1100 * solRad:
-        planet_list.append('JUPITER')
+        planet_list.append("JUPITER")
     if model.r[-1] > 2000 * solRad:
-        planet_list.append('SATURN')
+        planet_list.append("SATURN")
 
     return planet_list
 
 
 def get_spacecraft_to_plot(model):
     """
-        Helper function for plotting - produces a list of spacecarft names to be plotted.
-        Args:
-            model: A solved HUXt instance
-        Returns:
-            spacecraft_list: A list of spacecraft to plot.
-        """
+    Helper function for plotting - produces a list of spacecarft names to be plotted.
+    Args:
+        model: A solved HUXt instance
+    Returns:
+        spacecraft_list: A list of spacecraft to plot.
+    """
     spacecraft_list = []
     if model.r[0] < 200 * solRad:
         if model.time_init > datetime.datetime(2007, 1, 1):
-            spacecraft_list.append('STA')
+            spacecraft_list.append("STA")
             if model.time_init < datetime.datetime(2016, 8, 21):
-                spacecraft_list.append('STB')
+                spacecraft_list.append("STB")
 
         if model.time_init > datetime.datetime(2018, 8, 13):
-            spacecraft_list.append('PSP')
+            spacecraft_list.append("PSP")
 
         if model.time_init > datetime.datetime(2020, 2, 11):
-            spacecraft_list.append('SOLO')
+            spacecraft_list.append("SOLO")
 
         if model.time_init > datetime.datetime(2006, 7, 3):
-            spacecraft_list.append('ACE')
+            spacecraft_list.append("ACE")
 
-    if (model.time_init > datetime.datetime(1990, 10, 7)) & \
-       (model.time_init < datetime.datetime(2009, 6, 29)):
-
-        if (model.r.min() > 280 * solRad) | (model.r.max() > 280 * solRad):
-            spacecraft_list.append('ULYSSES')
+    if (model.time_init > datetime.datetime(1990, 10, 7)) & (
+        model.time_init < datetime.datetime(2009, 6, 29)
+    ) and (model.r.min() > 280 * solRad) | (model.r.max() > 280 * solRad):
+        spacecraft_list.append("ULYSSES")
 
     return spacecraft_list
 
@@ -1682,5 +1979,5 @@ def get_cme_colors():
     """
     Return a list of colours for plotting CME boundaries
     """
-    cme_colors = ['r', 'c', 'm', 'y', 'deeppink', 'darkorange']
+    cme_colors = ["r", "c", "m", "y", "deeppink", "darkorange"]
     return cme_colors

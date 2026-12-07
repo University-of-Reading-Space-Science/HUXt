@@ -1,4 +1,18 @@
 # HUXt Changelog
+## V5.1.0
+
+## Additions
+- CorTom data reader has been updated to accept the new HDF5 file format.
+
+## Bug Fixes
+- There was a bug in the construction of the model time grid that could lead to an accumulative 
+  floating point error such that the grid could end up with an off-by-one index error.
+- A bug in the Observer class meant that the ephemeris data could be inappropriately 
+  extrapolated outside of the available time span. Now no extrapolation is performed and nan 
+  values are returned outside of the available time span.
+- Updated URLs for accessing DONKI catalogues since the DONKI API upgrade.
+- Updated URLs for accessing HelioMAS data.
+
 ## V5.0.3
 
 ## Additions

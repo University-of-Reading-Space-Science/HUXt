@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "huxt"
-version = "5.0.3"
+version = "5.1.0"
 description = "Heliospheric Upwind eXtrapolation with Time-dependence. A computationally efficient solar wind model."
 readme = "README.md"
 authors = [
@@ -12,26 +12,26 @@ authors = [
   {name = "Mathew Owens", email = "m.j.owens@reading.ac.uk" },
 ]
 license-files = ["LICENSE.md"]
-requires-python = ">=3.12.11"
+requires-python = ">=3.14"
 dependencies = [
   "appdirs>=1.4.4",
-  "astropy>=7.2.0",
-  "dtaidistance>=2.4.0",
+  "astropy>=8.0.3",
+  "dtaidistance>=2.5.1",
   "h5py>=3.16.0",
-  "httplib2>=0.31.2",
-  "imageio>=2.37.0",
-  "imageio-ffmpeg>=0.6.0",
-  "jupyterlab>=4.5.7",
-  "matplotlib>=3.10.9",
-  "netcdf4>=1.7.4",
-  "numba>=0.65.1",
-  "numpy>=2.4.4",
-  "pandas>=3.0.3",
-  "pytest>=9.0.3",
-  "requests>=2.34.1",
-  "scipy>=1.17.1",
-  "sunpy[all]>=7.1.2",
-  "tqdm>=4.67.3"
+  "httplib2>=0.32.1",
+  "imageio>=2.38.2",
+  "imageio-ffmpeg>=0.8.2",
+  "jupyterlab>=4.6.7",
+  "matplotlib>=3.11.2",
+  "netcdf4>=1.7.5",
+  "numba>=0.68.1",
+  "numpy>=2.5.5",
+  "pandas>=3.1.2",
+  "pytest>=9.2.0",
+  "requests>=2.34.2",
+  "scipy>=1.18.1",
+  "sunpy[all]>=8.0.1",
+  "tqdm>=4.70.1"
 ]
 
 [tool.setuptools.package-data]
