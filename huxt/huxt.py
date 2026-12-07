@@ -1636,9 +1636,9 @@ def huxt_constants():
     v_max = (
         3000 * km_per_s
     )  # Maximum expected solar wind speed. Sets timestep [3000 km/s]
-    v_min = 270 * (
+    v_min = 250 * (
         u.km / u.s
-    )  # Minimum expected solar wind speed. Sets spin-up length [270 km/s]
+    )  # Minimum expected solar wind speed. Sets spin-up length [250 km/s]
 
     # CONSTANTS - DON'T CHANGE
     twopi = 2.0 * np.pi
