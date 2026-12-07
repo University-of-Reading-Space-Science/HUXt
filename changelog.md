@@ -11,7 +11,8 @@
   extrapolated outside of the available time span. Now no extrapolation is performed and nan 
   values are returned outside of the available time span.
 - Updated URLs for accessing DONKI catalogues since the DONKI API upgrade.
-- 
+- Updated URLs for accessing HelioMAS data.
+
 ## V5.0.3
 
 ## Additions

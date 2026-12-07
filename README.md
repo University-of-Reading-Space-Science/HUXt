@@ -11,7 +11,7 @@ essentially solves Burgers equation using the upwind numerical scheme. For more 
 model background, refer to [Owens et al. (2020)](https://doi.org/10.1007/s11207-020-01605-3).
 
 ## Installation
- `HUXt` is written in Python 3.12.11 and has a range of dependencies, which are listed in the
+ `HUXt` is written in Python 3.15.2 and has a range of dependencies, which are listed in the
  `environment.yml` file.
 
 This simplest way to work with HUXt is to use `conda`, and we recommend using an up-to-date 
