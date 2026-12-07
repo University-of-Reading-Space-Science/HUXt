@@ -3,36 +3,39 @@ These functions generate an offline ephemeris file for use with HUXt. This file 
 updated periodically to ensure that the model is up to date with the latest solar system
 ephemeris data.
 """
+
 import datetime
 
-from astropy.time import Time
-import astropy.units as u
 import astropy.coordinates as acoords
+import astropy.units as u
 import h5py
 import numpy as np
 import requests
 import sunpy.coordinates as coords
+from astropy.time import Time
 
 from huxt import huxt as h
 
 
 def get_naif_body_codes_dict():
-    """ Return a dictionary with the names and naif codes of bodies that can be looked up in
+    """Return a dictionary with the names and naif codes of bodies that can be looked up in
     Horizons for use in
     generating an offline ephemeris for HUXt."""
 
-    bodies = {'PSP': -96,
-              'SOLO': -144,
-              'STA': -234,
-              'STB': -235,
-              'ACE': -92,
-              'ULYSSES': -55,
-              'MERCURY': 199,
-              'VENUS': 299,
-              'EARTH': 399,
-              'MARS': 499,
-              'JUPITER': 599,
-              'SATURN': 699}
+    bodies = {
+        "PSP": -96,
+        "SOLO": -144,
+        "STA": -234,
+        "STB": -235,
+        "ACE": -92,
+        "ULYSSES": -55,
+        "MERCURY": 199,
+        "VENUS": 299,
+        "EARTH": 399,
+        "MARS": 499,
+        "JUPITER": 599,
+        "SATURN": 699,
+    }
     return bodies
 
 
@@ -65,64 +68,72 @@ def main():
     """
 
     dirs = h._setup_dirs_()
-    ephemeris_path = dirs['ephemeris']
+    ephemeris_path = dirs["ephemeris"]
     print(f"Updating ephemeris file: {ephemeris_path}")
-    ephem = h5py.File(ephemeris_path, 'w')
+    ephem = h5py.File(ephemeris_path, "w")
 
     bodies_dict = get_naif_body_codes_dict()
     for body, naif_code in bodies_dict.items():
-
         body_group = ephem.create_group(body)
 
         # Get start and stop times for the ephemeris, based on the body
-        t_start = Time('1963-01-01T00:00:00').to_datetime()
-        t_stop = Time('2029-01-01T00:00:00').to_datetime()
-        if body == 'STA':
-            t_start = Time('2007-01-01T00:00:00')
+        t_start = Time("1963-01-01T00:00:00").to_datetime()
+        t_stop = Time("2029-01-01T00:00:00").to_datetime()
+        if body == "STA":
+            t_start = Time("2007-01-01T00:00:00")
             t_stop = get_sta_latest_horizons_date()
-        elif body == 'STB':
-            t_start = Time('2007-01-01T00:00:00')
-            t_stop = Time('2024-10-25T00:00:00').to_datetime()
-        elif body == 'PSP':
-            t_start = Time('2018-08-13T00:00:00')
-        elif body == 'SOLO':
-            t_start = Time('2020-02-11T00:00:00')
-        elif body == 'ACE':
-            t_start = Time('2006-07-03T00:00:00')
+        elif body == "STB":
+            t_start = Time("2007-01-01T00:00:00")
+            t_stop = Time("2024-10-25T00:00:00").to_datetime()
+        elif body == "PSP":
+            t_start = Time("2018-08-13T00:00:00")
+        elif body == "SOLO":
+            t_start = Time("2020-02-11T00:00:00")
+        elif body == "ACE":
+            t_start = Time("2006-07-03T00:00:00")
             t_stop = get_ace_latest_horizons_date()
-        elif body == 'ULYSSES':
-            t_start = Time('1990-10-7T00:00:00')
-            t_stop = Time('2009-06-29T00:00:00')
+        elif body == "ULYSSES":
+            t_start = Time("1990-10-7T00:00:00")
+            t_stop = Time("2009-06-29T00:00:00")
 
-        if body in ['STA', 'STB', 'PSP', 'SOLO', 'ACE', 'ULYSSES']:
-            time_lookup = {'start': t_start, 'stop': t_stop, 'step': '3H'}
+        if body in ["STA", "STB", "PSP", "SOLO", "ACE", "ULYSSES"]:
+            time_lookup = {"start": t_start, "stop": t_stop, "step": "3H"}
         else:
-            time_lookup = {'start': t_start, 'stop': t_stop, 'step': '12H'}
+            time_lookup = {"start": t_start, "stop": t_stop, "step": "12H"}
 
         body_coords = coords.get_horizons_coord(naif_code, time_lookup)
 
-        for coord_sys in ['CARR', 'HEEQ', 'HAE']:
+        for coord_sys in ["CARR", "HEEQ", "HAE"]:
             coord_group = body_group.create_group(coord_sys)
-            coord_group.create_dataset('time', data=body_coords.obstime.jd)
+            coord_group.create_dataset("time", data=body_coords.obstime.jd)
 
-            if coord_sys == 'CARR':
-                state = body_coords.transform_to(coords.HeliographicCarrington(observer="self"))
-            elif coord_sys == 'HEEQ':
+            if coord_sys == "CARR":
+                state = body_coords.transform_to(
+                    coords.HeliographicCarrington(observer="self")
+                )
+            elif coord_sys == "HEEQ":
                 state = body_coords.transform_to(coords.HeliographicStonyhurst())
-            elif coord_sys == 'HAE':
+            elif coord_sys == "HAE":
                 state = body_coords.transform_to(acoords.HeliocentricMeanEcliptic())
 
-            if coord_sys == 'HAE':
-                rad = coord_group.create_dataset('radius', data=state.distance.to(u.km).value)
+            if coord_sys == "HAE":
+                rad = coord_group.create_dataset(
+                    "radius", data=state.distance.to(u.km).value
+                )
             else:
-                rad = coord_group.create_dataset('radius', data=state.radius.to(u.km).value)
+                rad = coord_group.create_dataset(
+                    "radius", data=state.radius.to(u.km).value
+                )
 
-            rad.attrs['unit'] = u.km.to_string()
-            lon = coord_group.create_dataset('longitude',
-                                             data=np.rad2deg(zerototwopi(state.lon.radian)))
-            lon.attrs['unit'] = u.deg.to_string()
-            lat = coord_group.create_dataset('latitude', data=np.rad2deg(state.lat.radian))
-            lat.attrs['unit'] = u.deg.to_string()
+            rad.attrs["unit"] = u.km.to_string()
+            lon = coord_group.create_dataset(
+                "longitude", data=np.rad2deg(zerototwopi(state.lon.radian))
+            )
+            lon.attrs["unit"] = u.deg.to_string()
+            lat = coord_group.create_dataset(
+                "latitude", data=np.rad2deg(state.lat.radian)
+            )
+            lat.attrs["unit"] = u.deg.to_string()
 
             ephem.flush()
 
@@ -137,8 +148,10 @@ def get_sta_latest_horizons_date():
     """
     # In the query, -234 is the NAIF code of STEREO-A. This query URL was given in an email
     # exchange with JPL Horizons by Jon Giorgini.
-    query = ("https://ssd.jpl.nasa.gov/api/"
-             "horizons.api?format=text&OBJ_DATA='YES'&MAKE_EPHEM='NO'&COMMAND='-234'")
+    query = (
+        "https://ssd.jpl.nasa.gov/api/"
+        "horizons.api?format=text&OBJ_DATA='YES'&MAKE_EPHEM='NO'&COMMAND='-234'"
+    )
     response = requests.get(query)
     # This response is some paragraphs and a table. We want the date in the bottom right corner
     # of the table.
@@ -160,8 +173,10 @@ def get_ace_latest_horizons_date():
     """
     # In the query, -92 is the NAIF code of ACE. This query URL was given in an email exchange
     # with JPL Horizons by Jon Giorgini.
-    query = ("https://ssd.jpl.nasa.gov/api/"
-             "horizons.api?format=text&OBJ_DATA='YES'&MAKE_EPHEM='NO'&COMMAND='-92'")
+    query = (
+        "https://ssd.jpl.nasa.gov/api/"
+        "horizons.api?format=text&OBJ_DATA='YES'&MAKE_EPHEM='NO'&COMMAND='-92'"
+    )
     response = requests.get(query)
     # This response is some paragraphs and a table. We want the date in the bottom right corner
     # of the table.
@@ -176,5 +191,4 @@ def get_ace_latest_horizons_date():
 
 
 if __name__ == "__main__":
-
     main()
