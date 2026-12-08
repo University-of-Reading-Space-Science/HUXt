@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "huxt"
-version = "5.1.0"
+version = "5.1.1"
 description = "Heliospheric Upwind eXtrapolation with Time-dependence. A computationally efficient solar wind model."
 readme = "README.md"
 authors = [
@@ -39,6 +39,10 @@ dependencies = [
 "huxt.data.example_inputs" = ["*.fits", "*.in", "*.fits", "*.nc", "*.dat"]
 "huxt.data.example_inputs.WSA_GONGZ" = ["*.fits"]
 "huxt.notebooks" = ["*.ipynb"]
+
+[tool.setuptools.data-files]
+"tests" = ["tests/generate_reference_data.py"]
+"tests/reference_data" = ["tests/reference_data/*"]
 
 [project.scripts]
 huxt-make-ephemeris = "huxt.scripts.make_ephemeris:main"

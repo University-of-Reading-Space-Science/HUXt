@@ -1,4 +1,10 @@
 # HUXt Changelog
+
+## V5.1.1
+
+## Bug fixes
+- Fix incorrect packaging of reference data for tests that was causing conda builds to fail.
+
 ## V5.1.0
 
 ## Additions
